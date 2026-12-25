@@ -1,0 +1,16 @@
+node_modules/
+__pycache__/
+*.pyc
+.env
+.env.*
+data/
+*.db
+*.sqlite*
+*.pem
+*.key
+workkey*
+report.json
+users.json
+credentials/
+*.zip
+.DS_Store

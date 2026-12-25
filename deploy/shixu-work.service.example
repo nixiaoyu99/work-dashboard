@@ -1,0 +1,21 @@
+[Unit]
+Description=Shixu company work station
+After=network.target
+
+[Service]
+Type=simple
+User=shixu-work
+Group=shixu-work
+WorkingDirectory=/apps/work
+Environment=SHIXU_DATA=/var/lib/shixu-work
+ExecStart=/usr/bin/python3 /apps/work/deploy/server.py serve --port 18083
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+StateDirectory=shixu-work
+StateDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

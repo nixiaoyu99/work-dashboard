@@ -1,0 +1,43 @@
+import importlib.util, pathlib, tempfile, os, unittest, threading, http.client, json, secrets
+ROOT=pathlib.Path(__file__).resolve().parent
+class Test(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();os.environ["SHIXU_DATA"]=self.temp.name
+        spec=importlib.util.spec_from_file_location("shixu_server",ROOT/"server.py");self.m=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.m);self.m.init()
+        self.pw=secrets.token_urlsafe(18);self.sync=secrets.token_urlsafe(30)
+        with self.m.db() as c:
+            for account,role in (("test-owner","owner"),("test-viewer","viewer")):
+                salt=secrets.token_bytes(16);c.execute("INSERT INTO users(id,email,role,salt,passhash) VALUES(?,?,?,?,?)",(account,account+"@example.invalid",role,salt.hex(),self.m.hashpass(self.pw,salt)))
+            sample={"generated":self.m.ms()-1000,"excluded":0,"days":[],"items":[{"ref":"T001","title":"示例事项","owner":"示例岗位","next":"示例核查","date":"","clock":"","kind":"task","state":"todo","urgent":False}]}
+            self.m.valid_report(sample,False);c.execute("INSERT INTO report VALUES(1,?,?)",(sample["generated"],json.dumps(sample)))
+            c.execute("INSERT INTO settings VALUES('sync_hash',?)",(self.m.digest(self.sync),))
+        self.server=self.m.ThreadingHTTPServer(("127.0.0.1",0),self.m.Handler);self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()
+    def tearDown(self):self.server.shutdown();self.server.server_close();self.temp.cleanup()
+    def req(self,method,path,body=None,cookie=None,secure=True,token=None):
+        h={"x-shixu":"1"}
+        if secure:h["X-Forwarded-Proto"]="https"
+        if cookie:h["Cookie"]=cookie
+        if token:h["Authorization"]="Bearer "+token
+        if body is not None:h["Content-Type"]="application/json";body=json.dumps(body)
+        c=http.client.HTTPConnection("127.0.0.1",self.server.server_port,timeout=5);c.request(method,path,body,h);r=c.getresponse();b=r.read();cookie=r.getheader("Set-Cookie");status=r.status;c.close();return status,b,cookie
+    def test_roles_and_sync(self):
+        self.assertEqual(self.req("GET","/health",secure=False)[0],200)
+        self.assertEqual(self.req("GET","/api/tasks",secure=False)[0],426)
+        self.assertEqual(self.req("GET","/api/tasks")[0],401)
+        self.assertEqual(self.req("POST","/api/login",{"account":"test-owner","password":self.pw},secure=False)[0],426)
+        s,b,cookie=self.req("POST","/api/login",{"account":"test-owner","password":self.pw});self.assertEqual(s,200);self.assertIn("Secure",cookie);owner=cookie.split(";")[0]
+        s,b,cookie=self.req("POST","/api/login",{"account":"test-viewer","password":self.pw});self.assertEqual(s,200);viewer=cookie.split(";")[0]
+        status,data,_=self.req("GET","/api/tasks",cookie=viewer);self.assertEqual(status,200);report=json.loads(data)["report"];self.assertEqual(len(report["items"]),1)
+        fields={"project":"work","title":"Test","owner":"","next":"","notes":"","priority":"medium","status":"todo","due":None,"reminder":None}
+        self.assertEqual(self.req("POST","/api/tasks",{"op":"create","data":fields},viewer)[0],403)
+        self.assertEqual(self.req("POST","/api/tasks",{"op":"create","data":fields},owner)[0],403)
+        self.assertEqual(self.req("POST","/api/tasks",{"op":"save","id":"test","updated":0,"data":fields},owner)[0],403)
+        self.assertEqual(self.req("POST","/api/tasks",{"op":"delete","id":"test","updated":0},owner)[0],403)
+        report["generated"]=max(self.m.ms(),report["generated"]+1)
+        self.assertEqual(self.req("POST","/api/work-sync",report,token="wrong")[0],403)
+        self.assertEqual(self.req("POST","/api/work-sync",report,token=self.sync)[0],200)
+        self.assertEqual(self.req("POST","/api/work-sync",report,token=self.sync)[0],409)
+        self.assertEqual(self.req("POST","/api/logout",cookie=owner)[0],200)
+        self.assertEqual(self.req("GET","/api/tasks",cookie=owner)[0],401)
+        self.assertEqual(self.req("GET","/")[0],200)
+if __name__=="__main__":unittest.main(verbosity=2)

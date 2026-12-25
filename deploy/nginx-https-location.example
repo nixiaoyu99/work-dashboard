@@ -1,0 +1,12 @@
+# Insert in an existing, correctly certified HTTPS server block for your-work-domain.example.
+# Use the actual external HTTPS port/route. Keep port 18083 loopback-only.
+location / {
+    proxy_pass http://127.0.0.1:18083;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_http_version 1.1;
+    client_max_body_size 1m;
+}
+# In plaintext HTTP block redirect to the verified HTTPS URL;
+# DO NOT proxy HTTP to this location or serve business data directly.

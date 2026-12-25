@@ -1,0 +1,17 @@
+{
+  "name": "shixu-work-selfhost",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild frontend/entry.tsx --bundle --minify --jsx=automatic --platform=browser --format=esm --outfile=public/assets/app.js --loader:.webp=file --external:/lakeside.webp"
+  },
+  "dependencies": {
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
+    "lucide-react": "1.31.0",
+    "radix-ui": "1.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.0"
+  }
+}
