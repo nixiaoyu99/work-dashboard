@@ -52,6 +52,15 @@ def set_password(path, account, password):
         require(c.execute('UPDATE registry SET salt=?,passhash=? WHERE id=?',(salt.hex(),digest,account.lower())).rowcount == 1,'unknown account')
         c.execute('UPDATE version SET rev=rev+1')
 
+def set_role(path, account, role):
+    require(role in ROLES, 'invalid role')
+    with central(path) as c:
+        existing=c.execute('SELECT role FROM registry WHERE id=?',(account.lower(),)).fetchone()
+        require(existing is not None,'unknown account')
+        if existing[0]!=role:
+            c.execute('UPDATE registry SET role=? WHERE id=?',(role,account.lower()))
+            c.execute('UPDATE version SET rev=rev+1')
+
 def revoke(path, account):
     with central(path) as c:
         require(c.execute('DELETE FROM registry WHERE id=?',(account.lower(),)).rowcount == 1, 'unknown account')
@@ -138,16 +147,18 @@ def apply_manifest(data_dir, m):
 def main():
     os.umask(0o077)
     p=argparse.ArgumentParser();s=p.add_subparsers(dest='action',required=True)
-    for action in ('register','set-password','revoke','status','export'):
+    for action in ('register','set-role','set-password','revoke','status','export'):
         a=s.add_parser(action);a.add_argument('--registry',required=True)
-        if action in ('register','set-password','revoke'): a.add_argument('account')
-        if action=='register': a.add_argument('--email',required=True);a.add_argument('--role',choices=sorted(ROLES),required=True)
+        if action in ('register','set-role','set-password','revoke'): a.add_argument('account')
+        if action=='register': a.add_argument('--email',required=True)
+        if action in ('register','set-role'):a.add_argument('--role',choices=sorted(ROLES),required=True)
         if action=='export':
             for n in ('signer-cert','signer-key','recipient-cert','output'):a.add_argument('--'+n,required=True)
     a=s.add_parser('import');
     for n in ('data-dir','bundle','recipient-cert','recipient-key','signer-cert'):a.add_argument('--'+n,required=True)
     a=p.parse_args()
     if a.action=='register':register(a.registry,a.account,a.email,a.role);print('Account registered; password setup required.')
+    elif a.action=='set-role':set_role(a.registry,a.account,a.role);print('Account role updated; password unchanged.')
     elif a.action=='set-password':
         password=getpass.getpass('New password: ');require(password==getpass.getpass('Confirm: '),'password mismatch');set_password(a.registry,a.account,password);print('Password verifier updated.')
     elif a.action=='revoke':revoke(a.registry,a.account);print('Revocation recorded.')

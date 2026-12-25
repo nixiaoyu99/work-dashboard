@@ -36,6 +36,7 @@ One-time setup by the administrator: OpenSSL 3, Git and Python 3.9+ are required
 ```sh
 python3 deploy/accounts_sync.py register --registry /secure/registry/accounts.sqlite3 DEMO001 --email demo@example.invalid --role owner
 python3 deploy/accounts_sync.py set-password --registry /secure/registry/accounts.sqlite3 DEMO001
+python3 deploy/accounts_sync.py set-role --registry /secure/registry/accounts.sqlite3 DEMO001 --role owner  # change role without changing password
 python3 deploy/accounts_sync.py status --registry /secure/registry/accounts.sqlite3
 python3 deploy/accounts_sync.py export --registry /secure/registry/accounts.sqlite3 --signer-cert /secure/keys/signer.pem --signer-key /secure/keys/signer.key --recipient-cert /secure/keys/recipient.pem --output /private-release/accounts.cms
 ```

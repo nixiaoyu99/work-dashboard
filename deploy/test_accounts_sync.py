@@ -17,6 +17,7 @@ class SyncTest(unittest.TestCase):
             s.register(registry,'owner','owner@example.invalid','owner');s.register(registry,'reader','reader@example.invalid','viewer')
             with self.assertRaises(ValueError):s.export_bundle(registry,sc,sk,rc,d/'pending.cms')
             s.set_password(registry,'owner','synthetic-password-123');s.set_password(registry,'reader','synthetic-password-456')
+            before=next(x for x in s.manifest(registry)['accounts'] if x['id']=='reader');s.set_role(registry,'reader','editor');after=next(x for x in s.manifest(registry)['accounts'] if x['id']=='reader');self.assertEqual((before['salt'],before['passhash']),(after['salt'],after['passhash']));self.assertEqual(after['role'],'editor')
             bundle=d/'first.cms';s.export_bundle(registry,sc,sk,rc,bundle)
             self.assertNotIn(b'owner@example.invalid',bundle.read_bytes());self.assertNotIn(b'synthetic-password',bundle.read_bytes())
             with self.assertRaises(ValueError):s.decrypt_bundle(bundle,rc,rk,wc)
