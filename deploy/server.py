@@ -9,6 +9,7 @@ BASE = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("SHIXU_DATA", str(BASE/"data")))
 DB = DATA/"work.sqlite3"
 PUBLIC = BASE/"public"
+ALLOW_HTTP = os.environ.get("SHIXU_ALLOW_HTTP", "0") == "1"
 def db():
     c=sqlite3.connect(DB,timeout=15); c.row_factory=sqlite3.Row; return c
 def ms(): return int(time.time()*1000)
@@ -68,10 +69,15 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers(); self.wfile.write(body)
     def error(self,status,msg): self.answer(status,{"error":msg})
     def secure(self): return self.headers.get("X-Forwarded-Proto")=="https"
+    def transport_allowed(self): return self.secure() or ALLOW_HTTP
+    def cookie_name(self): return "__Host-shixu" if self.secure() else "shixu-http"
+    def cookie_value(self,value,age):
+        secure=" Secure;" if self.secure() else ""
+        return f"{self.cookie_name()}={value}; Path=/;{secure} HttpOnly; SameSite=Strict; Max-Age={age}"
     def session(self,c):
-        if not self.secure(): return None
+        if not self.transport_allowed(): return None
         try:
-            jar=SimpleCookie(self.headers.get("Cookie","")); token=jar["__Host-shixu"].value
+            jar=SimpleCookie(self.headers.get("Cookie","")); token=jar[self.cookie_name()].value
             return c.execute("SELECT u.id,u.role FROM sessions s JOIN users u ON s.user=u.id WHERE s.token=? AND s.expiry>? AND u.passhash IS NOT NULL",(digest(token),ms())).fetchone()
         except (KeyError,ValueError): return None
     def jsonbody(self):
@@ -83,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         p=urlsplit(self.path).path
         if p=="/health": return self.answer(200,{"ok":True})
-        if not self.secure(): return self.error(426,"需要 HTTPS 安全连接")
+        if not self.transport_allowed(): return self.error(426,"需要 HTTPS 安全连接或管理员明确启用的受控 HTTP 模式")
         if p.startswith("/api/"):
             with db() as c:
                 who=self.session(c)
@@ -97,7 +103,7 @@ class Handler(BaseHTTPRequestHandler):
         if PUBLIC.resolve() not in f.parents or not f.is_file():return self.error(404,"未找到")
         self.answer(200,f.read_bytes(),mimetypes.guess_type(str(f))[0] or "application/octet-stream")
     def do_POST(self):
-        if not self.secure():return self.error(426,"需要 HTTPS 安全连接")
+        if not self.transport_allowed():return self.error(426,"需要 HTTPS 安全连接或管理员明确启用的受控 HTTP 模式")
         p=urlsplit(self.path).path
         try:
             with db() as c:
@@ -124,7 +130,7 @@ class Handler(BaseHTTPRequestHandler):
                         c.execute("INSERT INTO attempts VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET n=excluded.n,until=excluded.until",(k,n,ms()+900000));c.commit();return self.error(401,"账号或密码错误")
                     c.execute("DELETE FROM attempts WHERE key=?",(k,));c.execute("DELETE FROM sessions WHERE expiry<?",(ms(),))
                     t=secrets.token_urlsafe(32);c.execute("INSERT INTO sessions VALUES(?,?,?)",(digest(t),u["id"],ms()+28800000))
-                    c.commit(); return self.answer(200,{"role":u["role"]},extra=(("Set-Cookie","__Host-shixu="+t+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=28800"),))
+                    c.commit(); return self.answer(200,{"role":u["role"]},extra=(("Set-Cookie",self.cookie_value(t,28800)),))
                 who=self.session(c)
                 if not who:return self.error(401,"请登录后重试")
                 if p=="/api/password":
@@ -141,10 +147,10 @@ class Handler(BaseHTTPRequestHandler):
                     c.execute("INSERT OR IGNORE INTO account_credential_origin VALUES(?,?)",(who["id"],origin))
                     salt=secrets.token_bytes(16);c.execute("UPDATE users SET salt=?,passhash=? WHERE id=?",(salt.hex(),hashpass(new,salt),who["id"]))
                     c.execute("DELETE FROM sessions WHERE user=?",(who["id"],));c.execute("DELETE FROM attempts WHERE key=?",(k,));c.commit()
-                    return self.answer(200,{"ok":True},extra=(("Set-Cookie","__Host-shixu=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0"),))
+                    return self.answer(200,{"ok":True},extra=(("Set-Cookie",self.cookie_value("",0)),))
                 if p=="/api/logout":
-                    jar=SimpleCookie(self.headers.get("Cookie",""));c.execute("DELETE FROM sessions WHERE token=?",(digest(jar["__Host-shixu"].value),))
-                    c.commit(); return self.answer(200,{"ok":True},extra=(("Set-Cookie","__Host-shixu=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0"),))
+                    jar=SimpleCookie(self.headers.get("Cookie",""));c.execute("DELETE FROM sessions WHERE token=?",(digest(jar[self.cookie_name()].value),))
+                    c.commit(); return self.answer(200,{"ok":True},extra=(("Set-Cookie",self.cookie_value("",0)),))
                 if p!="/api/tasks":return self.error(404,"未找到")
                 x=self.jsonbody();op=x.get("op")
                 if op=="open":return self.answer(200,self.all(c))

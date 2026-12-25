@@ -56,4 +56,13 @@ class Test(unittest.TestCase):
         self.assertEqual(self.req("POST","/api/login",{"account":"test-editor","password":self.pw})[0],401)
         self.assertEqual(self.req("POST","/api/login",{"account":"test-editor","password":replacement})[0],200)
         self.assertEqual(self.req("GET","/")[0],200)
+    def test_opt_in_http(self):
+        self.m.ALLOW_HTTP=True
+        s,b,cookie=self.req("POST","/api/login",{"account":"test-owner","password":self.pw},secure=False)
+        self.assertEqual(s,200);self.assertTrue(cookie.startswith("shixu-http="));self.assertIn("HttpOnly",cookie);self.assertIn("SameSite=Strict",cookie);self.assertNotIn("Secure",cookie)
+        http_cookie=cookie.split(";")[0];self.assertEqual(self.req("GET","/api/tasks",cookie=http_cookie,secure=False)[0],200)
+        self.assertEqual(self.req("GET","/api/tasks",cookie=http_cookie,secure=True)[0],401)
+        replacement="new-http-mode-test-123";self.assertEqual(self.req("POST","/api/password",{"current":self.pw,"new":replacement},cookie=http_cookie,secure=False)[0],200)
+        self.assertEqual(self.req("GET","/api/tasks",cookie=http_cookie,secure=False)[0],401)
+        self.assertEqual(self.req("POST","/api/login",{"account":"test-owner","password":replacement},secure=False)[0],200)
 if __name__=="__main__":unittest.main(verbosity=2)
