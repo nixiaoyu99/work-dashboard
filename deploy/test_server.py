@@ -1,3 +1,4 @@
+from test_regional_sales import sample as regional_sample
 import importlib.util, pathlib, tempfile, os, unittest, threading, http.client, json, secrets
 ROOT=pathlib.Path(__file__).resolve().parent
 class Test(unittest.TestCase):
@@ -27,7 +28,11 @@ class Test(unittest.TestCase):
         self.assertEqual(self.req("POST","/api/login",{"account":"test-owner","password":self.pw},secure=False)[0],426)
         s,b,cookie=self.req("POST","/api/login",{"account":"test-owner","password":self.pw});self.assertEqual(s,200);self.assertIn("Secure",cookie);owner=cookie.split(";")[0]
         s,b,cookie=self.req("POST","/api/login",{"account":"test-viewer","password":self.pw});self.assertEqual(s,200);viewer=cookie.split(";")[0]
-        status,data,_=self.req("GET","/api/tasks",cookie=viewer);self.assertEqual(status,200);report=json.loads(data)["report"];self.assertEqual(len(report["items"]),1)
+        status,data,_=self.req("GET","/api/tasks",cookie=viewer);self.assertEqual(status,200);report=json.loads(data)["report"];self.assertEqual(len(report["items"]),1);self.assertIsNone(json.loads(data)["regionalSales"])
+        kpi=regional_sample();(pathlib.Path(self.temp.name)/"regional-sales.json").write_text(json.dumps(kpi))
+        self.assertEqual(self.req("GET","/api/tasks")[0],401)
+        self.assertEqual(json.loads(self.req("GET","/api/tasks",cookie=viewer)[1])["regionalSales"],kpi)
+        self.assertEqual(self.req("GET","/regional-sales.json",cookie=viewer)[0],404)
         fields={"project":"work","title":"Test","owner":"","next":"","notes":"","priority":"medium","status":"todo","due":None,"reminder":None}
         self.assertEqual(self.req("POST","/api/tasks",{"op":"create","data":fields},viewer)[0],403)
         s,b,cookie=self.req("POST","/api/login",{"account":"test-editor","password":self.pw});self.assertEqual(s,200);editor=cookie.split(";")[0]

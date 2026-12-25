@@ -55,3 +55,14 @@ For an existing running Linux dashboard, `deploy/activate_accounts.py` identifie
 sudo python3 deploy/activate_accounts.py --keys /secure/server/keys --bundle /secure/release/accounts.cms --signer-cert /secure/release/signer.pem --signer-sha256 <verified-signing-cert-fingerprint>
 ```
 `--keys` is the original directory containing `recipient.pem` and `recipient.key`; the private key stays on the server. Output `applied` or `unchanged` and `write_check: OK` means import and write preflight succeeded. If the actual service mounts its data directory read-only, the installer stops and identifies the issue instead of writing to a different database. No credentials are printed. Test with `python3 deploy/test_activate_accounts.py`.
+
+## 区域销售目标（独立私有数据文件）
+
+前端在工作概览上方显示四区年度保底、冲刺、已核实签约额、达成率和差额、容量、最新有记录的商机活动以及问题清单。只从已登录的 `/api/tasks` 返回数据，目标及真实经营数据不在源码或静态资源中。现有账号、任务、旧报告和 SQLite 无需迁移。
+
+正常更新此版本代码并重启原服务后，将内部交付的 `regional-sales.json` 首次导入：
+```sh
+sudo python3 /apps/work/deploy/regional_sales.py /path/to/regional-sales.json
+```
+
+命令定位当前运行的工作站服务，并仅安装服务私有数据目录中的单个文件（0600）。若已有不同内容则停止，不覆盖现有实绩。浏览器刷新后可看见数据。未来 CRM 同步通过原私有数据目录原子更新此 JSON：按原币记录年度累计有效净签约合同额 `actual`，容量 `actualMW`，CRM 统计截止日 `actualAsOf`。没有核验数据时必须为 null，不填 0；四区口径日一致、均有实绩才能合计。问题清单及日期由工作台账维护；不将报价、未核商机或历史年度数据填为签约额。校验格式见 `deploy/regional_sales.py`，测试使用合成示例。

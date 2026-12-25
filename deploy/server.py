@@ -5,6 +5,10 @@ from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 from http.cookies import SimpleCookie
+try:
+    from regional_sales import load_sales
+except ModuleNotFoundError:
+    from deploy.regional_sales import load_sales
 BASE = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("SHIXU_DATA", str(BASE/"data")))
 DB = DATA/"work.sqlite3"
@@ -85,7 +89,7 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(n))
     def all(self,c):
         r=c.execute("SELECT payload FROM report WHERE id=1").fetchone()
-        return {"tasks":[json.loads(i[0]) for i in c.execute("SELECT data FROM tasks ORDER BY updated DESC")],"report":json.loads(r[0]) if r else None}
+        return {"tasks":[json.loads(i[0]) for i in c.execute("SELECT data FROM tasks ORDER BY updated DESC")],"report":json.loads(r[0]) if r else None,"regionalSales":load_sales(DATA)}
     def do_GET(self):
         p=urlsplit(self.path).path
         if p=="/health": return self.answer(200,{"ok":True})
