@@ -14,3 +14,8 @@ users.json
 credentials/
 *.zip
 .DS_Store
+*.cms
+*.der
+*.p12
+account-registry/
+account-keys/
