@@ -24,6 +24,6 @@ sudo -u shixu-work env SHIXU_DATA=/var/lib/shixu-work python3 /apps/work/deploy/
 初始无数据；如首次迁移需导入原站的脱敏 report.json，由 IT 通过受控内部通道将其放置于 /var/lib/shixu-work/report.json，设置服务账户所有权、0600 文件权限，服务初始化时读取。此文件不提交 GitHub。CRM 为业务源，接口未授权前不读取真实业务数据。
 通过已授权、独立服务令牌调用 /api/work-sync；令牌在服务器以同一服务账户执行 sync-token 生成，保存于服务端安全凭据存储，不写进源代码或日志。新快照格式含 generated、excluded、days、items，以现有工作台账脱敏格式校验。同步失败保留上一份成功快照；CRM API 字段映射和定时机制需技术人员在接口获授权后联调，不做 CRM 写回。服务端无业务编辑 API。
 ## GitHub 发布
-私有仓库，用服务器专用只读 deploy key 拉取已批准的版本。建议锁定版本/提交并验证签名或经授权的版本哈希；不要未经审查拉取任意分支并直接执行。部署前进行测试、备份运行状态及 SQLite（采用 SQLite 在线备份 API）、保留上一发布目录；切换后校验 health 和权限，通过后记录部署版本，异常则回滚。不要开放公网 SSH，也不要将 root 密钥复制到仓库。
+此仓库为公开源码仓库，无需 GitHub 账号或部署密钥即可通过 HTTPS 只读拉取。服务器可先执行 git clone https://github.com/nixiaoyu99/work-dashboard.git，再检出经批准的版本；代码发布权仍限有权限的维护人员。建议锁定版本/提交并验证签名或经授权的版本哈希；不要未经审查拉取任意分支并直接执行。部署前进行测试、备份运行状态及 SQLite（采用 SQLite 在线备份 API）、保留上一发布目录；切换后校验 health 和权限，通过后记录部署版本，异常则回滚。不要开放公网 SSH，也不要将 root 密钥复制到仓库。
 ## 开发验证
 `npm install` 后用 `npm run build` 重新编译前端。后端测试使用 Python 标准库，执行 `python3 deploy/test_server.py`；合成样例验证 TLS 限制、登录、只读角色、独立更新接口、退出登录。测试不需要真实 CRM 或员工资料。
