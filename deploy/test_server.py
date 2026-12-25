@@ -6,7 +6,7 @@ class Test(unittest.TestCase):
         spec=importlib.util.spec_from_file_location("shixu_server",ROOT/"server.py");self.m=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.m);self.m.init()
         self.pw=secrets.token_urlsafe(18);self.sync=secrets.token_urlsafe(30)
         with self.m.db() as c:
-            for account,role in (("test-owner","owner"),("test-viewer","viewer")):
+            for account,role in (("test-owner","owner"),("test-viewer","viewer"),("test-editor","editor")):
                 salt=secrets.token_bytes(16);c.execute("INSERT INTO users(id,email,role,salt,passhash) VALUES(?,?,?,?,?)",(account,account+"@example.invalid",role,salt.hex(),self.m.hashpass(self.pw,salt)))
             sample={"generated":self.m.ms()-1000,"excluded":0,"days":[],"items":[{"ref":"T001","title":"示例事项","owner":"示例岗位","next":"示例核查","date":"","clock":"","kind":"task","state":"todo","urgent":False}]}
             self.m.valid_report(sample,False);c.execute("INSERT INTO report VALUES(1,?,?)",(sample["generated"],json.dumps(sample)))
@@ -30,9 +30,17 @@ class Test(unittest.TestCase):
         status,data,_=self.req("GET","/api/tasks",cookie=viewer);self.assertEqual(status,200);report=json.loads(data)["report"];self.assertEqual(len(report["items"]),1)
         fields={"project":"work","title":"Test","owner":"","next":"","notes":"","priority":"medium","status":"todo","due":None,"reminder":None}
         self.assertEqual(self.req("POST","/api/tasks",{"op":"create","data":fields},viewer)[0],403)
-        self.assertEqual(self.req("POST","/api/tasks",{"op":"create","data":fields},owner)[0],403)
-        self.assertEqual(self.req("POST","/api/tasks",{"op":"save","id":"test","updated":0,"data":fields},owner)[0],403)
+        s,b,cookie=self.req("POST","/api/login",{"account":"test-editor","password":self.pw});self.assertEqual(s,200);editor=cookie.split(";")[0]
+        s,b,_=self.req("POST","/api/tasks",{"op":"create","data":fields},editor);self.assertEqual(s,200);t=json.loads(b)["task"]
+        self.assertEqual(self.req("POST","/api/tasks",{"op":"save","id":t["id"],"updated":t["updated"],"data":fields},viewer)[0],403)
+        s,b,_=self.req("POST","/api/tasks",{"op":"save","id":t["id"],"updated":t["updated"],"data":{**fields,"title":"Updated"}},editor);self.assertEqual(s,200)
+        self.assertEqual(self.req("POST","/api/tasks",{"op":"save","id":t["id"],"updated":t["updated"],"data":fields},editor)[0],409)
+        self.assertEqual(self.req("POST","/api/tasks",{"op":"save","id":"ledger-T001","updated":0,"data":fields},editor)[0],404)
+        self.assertEqual(self.req("POST","/api/tasks",{"op":"create","data":{**fields,"project":"private"}},editor)[0],400)
+        self.assertEqual(self.req("POST","/api/tasks",{"op":"create","data":fields},owner)[0],200)
         self.assertEqual(self.req("POST","/api/tasks",{"op":"delete","id":"test","updated":0},owner)[0],403)
+        self.assertEqual(self.req("POST","/api/work-sync",report,cookie=editor)[0],403)
+        with self.m.db() as c:self.assertEqual(c.execute("SELECT COUNT(*) FROM task_audit").fetchone()[0],3)
         report["generated"]=max(self.m.ms(),report["generated"]+1)
         self.assertEqual(self.req("POST","/api/work-sync",report,token="wrong")[0],403)
         self.assertEqual(self.req("POST","/api/work-sync",report,token=self.sync)[0],200)

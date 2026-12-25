@@ -1,6 +1,6 @@
-# work-dashboard | 工作站只读看板
+# work-dashboard | 工作管理看板
 
-独立部署的经营看板：项目进度、销售业绩、重要事项；登录用户（包括管理员）只读，数据维护在 CRM。CRM 接入后按北京时间每天 09:00 与 17:00 增量同步。仓库仅含程序代码和合成测试，不含生产数据、员工名单、账号密码、API 或 SSH 密钥。
+独立部署的经营看板：项目进度、销售业绩、重要事项；CRM 同步数据只读，销售数据统一在 CRM 维护；管理员及明确授权的编辑者可新增、编辑工作站自有工作事项，查看者只读。CRM 接入后按北京时间每天 09:00 与 17:00 增量同步。仓库仅含程序代码和合成测试，不含生产数据、员工名单、账号密码、API 或 SSH 密钥。
 
 ## 部署（Ubuntu + Python 3.12）
 仓库含已编译的前端 `public/assets`；不需要 Node 或 npm 运行看板。将本仓库明确批准的版本部署至 `/apps/work`。创建独立低权限服务账户，生产数据库及配置放在代码目录外：
@@ -18,18 +18,18 @@ curl -fsS http://127.0.0.1:18083/health
 sudo -u shixu-work env SHIXU_DATA=/var/lib/shixu-work python3 /apps/work/deploy/server.py add-user <工号> --email <工作邮箱> --role viewer
 sudo -u shixu-work env SHIXU_DATA=/var/lib/shixu-work python3 /apps/work/deploy/server.py set-password <工号>
 ```
-密码现场隐藏输入，至少 12 字符；勿通过邮件、GitHub、聊天传输密码。所有账号仅可读，owner 角色亦不开放业务编辑。
+密码现场隐藏输入，至少 12 字符；勿通过邮件、GitHub、聊天传输密码。角色 owner、editor 可编辑工作站自有事项，viewer 只能查看；不允许修改 CRM 快照或删除事项。
 将服务绑定的本机端口 18083 通过有效 HTTPS 的专用 Nginx 虚拟主机代理。参考 deploy/nginx-https-location.example，明文 HTTP 仅重定向到经验证 HTTPS 域名，不能直接代理到认证接口。切换前 nginx -t，禁止公共开放后端端口或文件目录。
 ## 数据与权限
 初始无数据；如首次迁移需导入原站的脱敏 report.json，由 IT 通过受控内部通道将其放置于 /var/lib/shixu-work/report.json，设置服务账户所有权、0600 文件权限，服务初始化时读取。此文件不提交 GitHub。CRM 为业务源，接口未授权前不读取真实业务数据。
-通过已授权、独立服务令牌调用 /api/work-sync；令牌在服务器以同一服务账户执行 sync-token 生成，保存于服务端安全凭据存储，不写进源代码或日志。新快照格式含 generated、excluded、days、items，以现有工作台账脱敏格式校验。同步失败保留上一份成功快照；CRM API 字段映射和定时机制需技术人员在接口获授权后联调，不做 CRM 写回。服务端无业务编辑 API。
+通过已授权、独立服务令牌调用 /api/work-sync；令牌在服务器以同一服务账户执行 sync-token 生成，保存于服务端安全凭据存储，不写进源代码或日志。新快照格式含 generated、excluded、days、items，以现有工作台账脱敏格式校验。同步失败保留上一份成功快照；CRM API 字段映射和定时机制需技术人员在接口获授权后联调，不做 CRM 写回。服务端自有工作事项支持授权编辑与操作审计；CRM 同步快照不对登录用户开放写入。
 ## GitHub 发布
 此仓库为公开源码仓库，无需 GitHub 账号或部署密钥即可通过 HTTPS 只读拉取。服务器可先执行 git clone https://github.com/nixiaoyu99/work-dashboard.git，再检出经批准的版本；代码发布权仍限有权限的维护人员。建议锁定版本/提交并验证签名或经授权的版本哈希；不要未经审查拉取任意分支并直接执行。部署前进行测试、备份运行状态及 SQLite（采用 SQLite 在线备份 API）、保留上一发布目录；切换后校验 health 和权限，通过后记录部署版本，异常则回滚。不要开放公网 SSH，也不要将 root 密钥复制到仓库。
 ## 开发验证
-`npm install` 后用 `npm run build` 重新编译前端。后端测试使用 Python 标准库，执行 `python3 deploy/test_server.py`；合成样例验证 TLS 限制、登录、只读角色、独立更新接口、退出登录。测试不需要真实 CRM 或员工资料。
+`npm install` 后用 `npm run build` 重新编译前端。后端测试使用 Python 标准库，执行 `python3 deploy/test_server.py`；合成样例验证 TLS 限制、登录、查看与编辑角色、独立更新接口、退出登录。测试不需要真实 CRM 或员工资料。
 
 ## Central account management (opt-in, separate private release channel)
-The code repository remains public. **Production account identities, password verifiers, and private keys must never be tracked here.** `deploy/accounts_sync.py` maintains an independent central SQLite registry (directory mode 0700, file mode 0600). Passwords are entered interactively and only salted PBKDF2 verifiers persist. The existing deployed role model is owner/viewer; editor authorization is a future application change. Pending accounts cannot authenticate. The exporter refuses to produce a manifest with no active owner.
+The code repository remains public. **Production account identities, password verifiers, and private keys must never be tracked here.** `deploy/accounts_sync.py` maintains an independent central SQLite registry (directory mode 0700, file mode 0600). Passwords are entered interactively and only salted PBKDF2 verifiers persist. The application supports owner/editor/viewer; only explicitly authorized owners/editors may create or edit site-native work items (CRM snapshots remain read-only). Pending accounts cannot authenticate. The exporter refuses to produce a manifest with no active owner.
 
 One-time setup by the administrator: OpenSSL 3, Git and Python 3.9+ are required. Create independent RSA 3072-bit signing and recipient certificates using `openssl req -x509 -newkey rsa:3072 -nodes -sha256 -days 3650 -subj /CN=work-accounts -keyout <private-key> -out <public-cert>` on the coordinating computer and production server respectively. Private keys stay on their respective hosts (0600), and public certificates are exchanged and their SHA-256 fingerprint verified through a trusted channel. Pin the coordinating signer's certificate on the server. The coordinator registers authorized accounts and configures their individual passwords using the hidden prompt, e.g.:
 

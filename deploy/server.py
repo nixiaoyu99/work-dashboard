@@ -22,6 +22,7 @@ def init():
         CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE,role TEXT NOT NULL,salt TEXT,passhash TEXT);
         CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user TEXT NOT NULL,expiry INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,updated INTEGER NOT NULL,data TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS task_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,task_id TEXT NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS report(id INTEGER PRIMARY KEY CHECK(id=1),generated INTEGER NOT NULL,payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY,value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS attempts(key TEXT PRIMARY KEY,n INTEGER NOT NULL,until INTEGER NOT NULL);""")
@@ -46,6 +47,15 @@ def valid_report(r,fresh=True):
         refs.add(x["ref"]); assert brief(x["title"],48) and brief(x["owner"],22) and brief(x["next"],64)
         assert x["date"]=="" or date(x["date"]); assert re.fullmatch(r"|(?:[01]\d|2[0-3]):[0-5]\d",x["clock"])
         assert x["kind"] in ("task","meeting","visit") and x["state"] in ("todo","active","blocked","review","done") and type(x["urgent"]) is bool
+def valid_task_fields(x):
+    assert isinstance(x,dict) and set(x)=={"project","title","owner","next","notes","priority","status","due","reminder"}
+    assert x["project"]=="work" and x["status"] in ("todo","doing","done") and x["priority"] in ("high","medium","low")
+    for k,n in (("title",160),("owner",100),("next",500),("notes",3000)):
+        assert isinstance(x[k],str) and len(x[k])<=n
+    assert x["title"].strip()
+    for k in ("due","reminder"):
+        assert x[k] is None or (type(x[k]) is int and 0<=x[k]<=4102444800000)
+    return {**x,"title":x["title"].strip()}
 class Handler(BaseHTTPRequestHandler):
     server_version="Shixu"
     def log_message(self,fmt,*args): pass
@@ -122,11 +132,27 @@ class Handler(BaseHTTPRequestHandler):
                 if p!="/api/tasks":return self.error(404,"未找到")
                 x=self.jsonbody();op=x.get("op")
                 if op=="open":return self.answer(200,self.all(c))
-                return self.error(403,"工作站为只读看板，请在 CRM 或对应业务台账维护数据")
+                if who["role"] not in ("owner","editor"):return self.error(403,"当前账号仅有查看权限")
+                if op not in ("create","save"):return self.error(403,"仅可创建和编辑工作站自有事项；CRM 数据只读")
+                fields=valid_task_fields(x["data"]);now=ms()
+                if op=="create":
+                    assert set(x)=={"op","data"}
+                    task_id="manual-"+uuid.uuid4().hex; task={**fields,"id":task_id,"created":now,"updated":now,"completed":now if fields["status"]=="done" else None,"sample":False}
+                    c.execute("INSERT INTO tasks VALUES(?,?,?)",(task_id,now,json.dumps(task,ensure_ascii=False)))
+                else:
+                    assert set(x)=={"op","id","updated","data"} and isinstance(x["id"],str) and type(x["updated"]) is int
+                    task_id=x["id"];row=c.execute("SELECT updated,data FROM tasks WHERE id=?",(task_id,)).fetchone()
+                    if not row:return self.error(404,"只可编辑工作站自有事项")
+                    if row["updated"]!=x["updated"]:return self.error(409,"事项已更新，请刷新后重试")
+                    old=json.loads(row["data"]);now=max(now,row["updated"]+1)
+                    task={**fields,"id":task_id,"created":old["created"],"updated":now,"completed":(old.get("completed") or now) if fields["status"]=="done" else None,"sample":False}
+                    c.execute("UPDATE tasks SET updated=?,data=? WHERE id=?",(now,json.dumps(task,ensure_ascii=False),task_id))
+                c.execute("INSERT INTO task_audit(task_id,actor,action,at) VALUES(?,?,?,?)",(task_id,who["id"],op,now));c.commit()
+                return self.answer(200,{"task":task})
         except (AssertionError,KeyError,ValueError,TypeError,AttributeError):return self.error(400,"请求字段或格式不正确")
         except sqlite3.Error:return self.error(503,"暂时无法保存，请重试")
 def main():
-    os.umask(0o077); p=argparse.ArgumentParser();p.add_argument("action",choices=["serve","init","add-user","set-password","sync-token"]);p.add_argument("account",nargs="?");p.add_argument("--email");p.add_argument("--role",choices=["owner","viewer"],default="viewer");p.add_argument("--port",type=int,default=18083);a=p.parse_args();init()
+    os.umask(0o077); p=argparse.ArgumentParser();p.add_argument("action",choices=["serve","init","add-user","set-password","sync-token"]);p.add_argument("account",nargs="?");p.add_argument("--email");p.add_argument("--role",choices=["owner","editor","viewer"],default="viewer");p.add_argument("--port",type=int,default=18083);a=p.parse_args();init()
     if a.action=="init":print("Initialized. Accounts disabled until password setup.");return
     if a.action=="add-user":
         assert a.account and re.fullmatch(r"[A-Za-z0-9_-]{1,32}",a.account),"invalid account"

@@ -7,7 +7,7 @@ Only an encrypted CMS bundle is published via a separately authorized private ch
 import argparse, getpass, hashlib, json, os, re, secrets, sqlite3, subprocess, tempfile
 from pathlib import Path
 
-ROLES = {'owner', 'viewer'}  # editor awaits separate authorization/implementation
+ROLES = {'owner', 'editor', 'viewer'}
 ID = re.compile(r'[a-z0-9_-]{1,32}\Z')
 EMAIL = re.compile(r'[^@\s]+@[^@\s]+\.[^@\s]+\Z')
 HEX32 = re.compile(r'[0-9a-f]{32}\Z')
