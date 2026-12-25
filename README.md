@@ -58,11 +58,18 @@ sudo python3 deploy/activate_accounts.py --keys /secure/server/keys --bundle /se
 
 ## 区域销售目标（独立私有数据文件）
 
-前端在工作概览上方显示四区年度保底、冲刺、已核实签约额、达成率和差额、容量、最新有记录的商机活动以及问题清单。只从已登录的 `/api/tasks` 返回数据，目标及真实经营数据不在源码或静态资源中。现有账号、任务、旧报告和 SQLite 无需迁移。
+首页采用规模优先、四区分列及最右合计的年度指标表，展示金额与 MW 的目标、实际和各自完成率。仅保底目标展示，销售阶段、问题、提醒和协作进度不重复统计。金额实绩以 CRM 有效合同为准；USD 按最新公开 USD/CNY 中间报价折算 CNY，取得汇率失败时保留最近已核行情或待折算，不虚构实绩，也不将原币目标改成浮动人民币指标。真实数据不进入公开源码、静态资源或外部报价请求。
 
-正常更新此版本代码并重启原服务后，将内部交付的 `regional-sales.json` 首次导入：
+IT 按既有部署流程更新代码（含预编译前端）并重启原服务；将内部交付的 `regional-sales.json` 放到服务器，执行：
 ```sh
-sudo python3 /apps/work/deploy/regional_sales.py /path/to/regional-sales.json
+sudo python3 /apps/work/deploy/regional_sales.py --update-targets /path/to/regional-sales.json
 ```
+命令定位运行中的服务，仅在私有数据目录安装或原子更新配置文件（0600），保留旧配置备份和已有实绩；如果不同年度则停止。现有数据库、账号、会话、任务、历史报告无需迁移或重置。页面每分钟读取快照。原有数据若未恢复，继续使用此前单独的恢复包。
 
-命令定位当前运行的工作站服务，并仅安装服务私有数据目录中的单个文件（0600）。若已有不同内容则停止，不覆盖现有实绩。浏览器刷新后可看见数据。未来 CRM 同步通过原私有数据目录原子更新此 JSON：按原币记录年度累计有效净签约合同额 `actual`，容量 `actualMW`，CRM 统计截止日 `actualAsOf`。没有核验数据时必须为 null，不填 0；四区口径日一致、均有实绩才能合计。问题清单及日期由工作台账维护；不将报价、未核商机或历史年度数据填为签约额。校验格式见 `deploy/regional_sales.py`，测试使用合成示例。
+CRM 接口接通后，授权的本地同步程序通过现有私有服务令牌 POST `/api/regional-sales-sync`（JSON：year、generated Unix毫秒、四区 regions，每区 id、actual 原币有效净签约额、actualMW、actualAsOf），按北京时间09:00、17:00同步，不从网页或外部直接写CRM。反向代理阻断该服务写接口；缺失数据填 null，不填0。四区实绩日期一致且完整时才汇总，不覆盖已有更晚或已核实数据。
+
+## 每周使用复盘
+
+服务仅记录按北京时间日期分组的汇总计数（ dashboard_open、login_success、task_create、task_save、crm_snapshot、work_snapshot），不记录点击明细或人员标识。管理员登录后可查看 `/api/usage` 最近一周汇总；页面打开次数不是独立人数。由工作站负责人在已授权环境汇总，结合用户反馈复盘；未经批准不对外发布数据、变更权限或自动部署功能。
+
+测试：`python3 deploy/test_regional_sales.py`、`python3 deploy/test_server.py`（本机环回地址，合成账号、目标和行情）、原账号及报告回归测试。

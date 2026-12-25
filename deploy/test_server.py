@@ -1,9 +1,12 @@
 from test_regional_sales import sample as regional_sample
-import importlib.util, pathlib, tempfile, os, unittest, threading, http.client, json, secrets
+import importlib.util, pathlib, tempfile, os, unittest, threading, http.client, json, secrets, datetime
+from unittest.mock import patch
+from regional_sales import public_sales
 ROOT=pathlib.Path(__file__).resolve().parent
 class Test(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();os.environ["SHIXU_DATA"]=self.temp.name
+        self.fxpatch=patch("regional_sales.latest_fx",return_value=None);self.fxpatch.start();self.addCleanup(self.fxpatch.stop)
         spec=importlib.util.spec_from_file_location("shixu_server",ROOT/"server.py");self.m=importlib.util.module_from_spec(spec);spec.loader.exec_module(self.m);self.m.init()
         self.pw=secrets.token_urlsafe(18);self.sync=secrets.token_urlsafe(30)
         with self.m.db() as c:
@@ -29,9 +32,20 @@ class Test(unittest.TestCase):
         s,b,cookie=self.req("POST","/api/login",{"account":"test-owner","password":self.pw});self.assertEqual(s,200);self.assertIn("Secure",cookie);owner=cookie.split(";")[0]
         s,b,cookie=self.req("POST","/api/login",{"account":"test-viewer","password":self.pw});self.assertEqual(s,200);viewer=cookie.split(";")[0]
         status,data,_=self.req("GET","/api/tasks",cookie=viewer);self.assertEqual(status,200);report=json.loads(data)["report"];self.assertEqual(len(report["items"]),1);self.assertIsNone(json.loads(data)["regionalSales"])
-        kpi=regional_sample();(pathlib.Path(self.temp.name)/"regional-sales.json").write_text(json.dumps(kpi))
+        kpi=regional_sample();kpi["year"]=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).year;(pathlib.Path(self.temp.name)/"regional-sales.json").write_text(json.dumps(kpi))
         self.assertEqual(self.req("GET","/api/tasks")[0],401)
-        self.assertEqual(json.loads(self.req("GET","/api/tasks",cookie=viewer)[1])["regionalSales"],kpi)
+        self.assertEqual(json.loads(self.req("GET","/api/tasks",cookie=viewer)[1])["regionalSales"],{**public_sales(kpi),"fxQuote":None})
+        self.assertEqual(self.req("GET","/api/tasks?initial=1",cookie=owner)[0],200)
+        self.assertEqual(self.req("GET","/api/usage",cookie=viewer)[0],403)
+        self.assertEqual(self.req("GET","/api/usage")[0],401)
+        self.assertEqual(sum(r["n"] for r in json.loads(self.req("GET","/api/usage",cookie=owner)[1])["counts"] if r["event"]=="dashboard_open"),1)
+        today=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date().isoformat()
+        a={"year":kpi["year"],"generated":self.m.ms(),"regions":[{"id":r["id"],"actual":1000,"actualMW":0.5,"actualAsOf":today} for r in kpi["regions"]]}
+        self.assertEqual(self.req("POST","/api/regional-sales-sync",a,cookie=viewer)[0],403)
+        self.assertEqual(self.req("POST","/api/regional-sales-sync",a,token=self.sync)[0],200)
+        loaded=json.loads(self.req("GET","/api/tasks",cookie=viewer)[1])["regionalSales"]
+        self.assertEqual(loaded["regions"][0]["actual"],1000);self.assertEqual(loaded["regions"][0]["actualMW"],0.5)
+        self.assertEqual(self.req("POST","/api/regional-sales-sync",a,token=self.sync)[0],409)
         self.assertEqual(self.req("GET","/regional-sales.json",cookie=viewer)[0],404)
         fields={"project":"work","title":"Test","owner":"","next":"","notes":"","priority":"medium","status":"todo","due":None,"reminder":None}
         self.assertEqual(self.req("POST","/api/tasks",{"op":"create","data":fields},viewer)[0],403)

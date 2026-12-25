@@ -1,48 +1,63 @@
 import React from "react";
-import {Target, CircleAlert} from "lucide-react";
-import {regions, stages, shanghai} from "./work-model";
+import {Target} from "lucide-react";
+import {regions} from "./work-model";
 import type {Report} from "./work-model";
-type Region={id:string,owner:string,scope:string,currency:"CNY"|"USD",minimum:number,stretch:number,minimumMW:number,stretchMW:number,actual:number|null,actualMW:number|null,actualAsOf:string|null,baseline:number[],issues:string[]};
-export type RegionalSalesData={year:number,fx:number,asOf:string,baselineDate:string,regions:Region[]};
+
+type Region={id:string,company?:string,owner:string,scope:string,currency:"CNY"|"USD",minimum:number,minimumMW:number,actual:number|null,actualMW:number|null,actualAsOf:string|null,baseline:number[],issues:string[]};
+export type FxQuote={rate:number,at:string,source:string,stale:boolean};
+export type RegionalSalesData={year:number,fx:number,fxQuote?:FxQuote|null,asOf:string,baselineDate:string,regions:Region[]};
 const fmt=(v:number)=>v.toLocaleString("zh-CN",{maximumFractionDigits:3});
 export const money=(v:number,c:"CNY"|"USD")=>v>=1e8&&c==="CNY"?fmt(v/1e8)+"亿元":fmt(v/1e4)+(c==="USD"?"万美元":"万元");
 const pct=(actual:number,target:number)=>fmt(actual/target*100)+"%";
-const gap=(a:number,t:number,c:"CNY"|"USD")=>a>=t?"已达标"+(a>t?" · 超额 "+money(a-t,c):""):money(t-a,c);
-export function summary(data:RegionalSalesData){
-  const converted=(r:Region,v:number)=>v*(r.currency==="USD"?data.fx:1);
-  const sum=(key:"minimum"|"stretch")=>data.regions.reduce((n,r)=>n+converted(r,r[key]),0);
-  const complete=data.regions.every(r=>r.actual!==null&&r.actualAsOf!==null&&r.actualAsOf===data.regions[0].actualAsOf);
-  return {minimum:sum("minimum"),stretch:sum("stretch"),actual:complete?data.regions.reduce((n,r)=>n+converted(r,r.actual!),0):null};
+const value=(v:number|null,c:"CNY"|"USD")=>v===null?"待核实":money(v,c);
+export function companyNames(data:RegionalSalesData|null){return regions.map((r,i)=>data?.regions[i]?.company||r)}
+export function cny(data:RegionalSalesData,r:Region,amount:number|null):number|null{
+  if(amount===null)return null;
+  return r.currency==="CNY"?amount:amount===0?0:data.fxQuote?amount*data.fxQuote.rate:null;
 }
-export function RegionalSales({data,report,now}:{data:RegionalSalesData|null,report:Report|null,now:number}){
-  if(!data)return <section className="work-block regional-sales"><h3><Target size={19}/>区域销售目标与完成情况</h3><p className="muted">尚未导入年度目标和 CRM 签约数据；不以商机数量推算合同金额。</p></section>;
-  const totals=summary(data), preYear=shanghai(now).slice(0,4)<String(data.year);
-  const last=report?.days.reduce((d,row)=>row.date>d?row.date:d,"")||"";
-  const useReport=last>=data.baselineDate;
-  const end=useReport?last:data.baselineDate;
-  const first=new Date(Date.parse(end+"T12:00:00Z")-6*86400000).toISOString().slice(0,10);
-  const days=useReport?report!.days.filter(d=>d.date>=first&&d.date<=end):[];
-  const coverage=useReport?days.length:1;
-  return <section className="work-block regional-sales" aria-label="区域销售目标与完成情况">
-    <div className="regional-heading"><h3><Target size={20}/>{data.year} 年区域销售目标与完成情况</h3><span className="muted">目标年度 · 有效签约合同额</span></div>
-    <div className="regional-summary">
-      <div><span>合计保底</span><strong>{money(totals.minimum,"CNY")}</strong></div>
-      <div><span>合计冲刺</span><strong>{money(totals.stretch,"CNY")}</strong></div>
-      <div><span>已核年度签约额</span><strong>{totals.actual===null?"待核实":money(totals.actual,"CNY")}</strong><small>{totals.actual===null?preYear?"尚未进入目标年度":"CRM 四区实绩未完整同步":"保底 "+pct(totals.actual,totals.minimum)+" · 冲刺 "+pct(totals.actual,totals.stretch)}</small></div>
-    </div>
-    <p className="muted regional-note">规划折算 1 USD = {data.fx} CNY；各区按原币考核。进度采用 CRM 有效签约额，非在谈或报价金额。商机活动截至 {end}（{coverage} 个有记录日，{useReport?"最近7天台账":"启动基线"}），不代表完整年度销售实绩。</p>
-    <div className="regional-cards">{data.regions.map((r,i)=>{
-      const s=useReport?stages.map((_,j)=>days.reduce((n,d)=>n+d.sales[i][j],0)):r.baseline;
-      return <article className="regional-card" key={r.id}>
-        <div className="regional-heading"><h4>{regions[i]}</h4><span className="regional-owner">{r.owner}</span></div><p className="muted regional-scope">{r.scope}</p>
-        <div className="regional-targets"><div><span>保底目标</span><strong>{money(r.minimum,r.currency)}</strong><small>{fmt(r.minimumMW)} MW</small></div><div><span>冲刺目标</span><strong>{money(r.stretch,r.currency)}</strong><small>{fmt(r.stretchMW)} MW</small></div></div>
-        <div className="regional-actual"><span>年度累计签约</span><strong>{r.actual===null?"待核实":money(r.actual,r.currency)}</strong><small>{r.actualAsOf?"CRM 口径日 "+r.actualAsOf:preYear?"尚未开年":"尚无已核实 CRM 金额"}</small></div>
-        <div className="regional-rates"><div><span>保底达成</span><b>{r.actual===null?"—":pct(r.actual,r.minimum)}</b><small>差额 {r.actual===null?"待核实":gap(r.actual,r.minimum,r.currency)}</small></div><div><span>冲刺达成</span><b>{r.actual===null?"—":pct(r.actual,r.stretch)}</b><small>差额 {r.actual===null?"待核实":gap(r.actual,r.stretch,r.currency)}</small></div></div>
-        {r.actual!==null&&<div className="regional-progress" role="progressbar" aria-label={regions[i]+"保底达成"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100,r.actual/r.minimum*100)}><i style={{width:Math.min(100,r.actual/r.minimum*100)+"%"}}/></div>}
-        <p className="regional-capacity">已核容量：{r.actualMW===null?"待核实":fmt(r.actualMW)+" MW"}{r.actualMW!==null?" · 保底达成 "+pct(r.actualMW,r.minimumMW):""}</p>
-        <div className="regional-stage">{stages.map((stage,j)=><div key={stage}><b>{s[j]}</b><span>{stage}</span></div>)}</div>
-        <div className="regional-issues"><h5><CircleAlert size={16}/>存在问题及下一步</h5><ul>{r.issues.map(t=><li key={t}>{t}</li>)}</ul><small>问题清单更新：{data.asOf}</small></div>
-      </article>})}</div>
-    <p className="muted regional-note">商机各阶段按项目首次发生日去重，不能直接计算转化率。容量为规划参考；合同对应 MW、交付、收入、回款和毛利单独核算。</p>
+export function summary(data:RegionalSalesData){
+  const min=data.regions.map(r=>cny(data,r,r.minimum)), actual=data.regions.map(r=>cny(data,r,r.actual));
+  const sameDate=data.regions.every(r=>r.actualAsOf!==null&&r.actualAsOf===data.regions[0].actualAsOf);
+  const sum=(values:(number|null)[])=>values.every(v=>v!==null)?values.reduce<number>((a,b)=>a+(b??0),0):null;
+  return {minimum:sum(min),actual:sameDate?sum(actual):null,minimumMW:data.regions.reduce((n,r)=>n+r.minimumMW,0),actualMW:sameDate?sum(data.regions.map(r=>r.actualMW)):null};
+}
+type ScoreColumn={name:string,amountTarget:string,amountActual:string,amountRate:string|null,scaleTarget:string,scaleActual:string,scaleRate:string|null,goalTitle?:string,actualTitle?:string};
+export function SalesScorecard({data,readAt,error=false}:{data:RegionalSalesData|null,readAt:number,error?:boolean}){
+  if(!data)return <section className="sales-scorecard" aria-label="年度销售指标"><h2>年度销售指标</h2><p className="muted">目标及已签数据尚未收到。</p></section>;
+  const total=summary(data);
+  const checked=readAt?new Date(readAt+8*3600000).toISOString().slice(5,16).replace("T"," "):"—";
+  const quote=data.fxQuote;
+  const fxTitle=quote?(quote.stale?"最近可用报价 ":"最新报价 ")+quote.source+" · 1 USD = "+quote.rate+" CNY · "+new Date(Date.parse(quote.at)+8*3600000).toISOString().slice(0,16).replace("T"," ")+" 北京时间":"尚无可用汇率";
+  const actualMoney=(r:Region)=>r.actual===null?"待核实":cny(data,r,r.actual)===null?"待折算":money(cny(data,r,r.actual)!,"CNY");
+  const cols:ScoreColumn[]=[...data.regions.map((r,i)=>({
+    name:r.company||regions[i],amountTarget:money(r.minimum,r.currency),amountActual:actualMoney(r),amountRate:r.actual===null?null:pct(r.actual,r.minimum),
+    scaleTarget:fmt(r.minimumMW)+" MW",scaleActual:r.actualMW===null?"待核实":fmt(r.actualMW)+" MW",scaleRate:r.actualMW===null?null:pct(r.actualMW,r.minimumMW),
+    actualTitle:r.currency==="USD"?fxTitle:undefined
+  })),{
+    name:"合计（人民币）",amountTarget:total.minimum===null?"待折算":money(total.minimum,"CNY"),amountActual:total.actual===null?"待核实":money(total.actual,"CNY"),
+    amountRate:total.actual===null||total.minimum===null?null:pct(total.actual,total.minimum),scaleTarget:fmt(total.minimumMW)+" MW",scaleActual:total.actualMW===null?"待核实":fmt(total.actualMW)+" MW",
+    scaleRate:total.actualMW===null?null:pct(total.actualMW,total.minimumMW),goalTitle:fxTitle,actualTitle:fxTitle
+  }];
+  const lines:[string,keyof ScoreColumn,boolean][]=[["规模目标","scaleTarget",false],["实际规模","scaleActual",false],["规模完成率","scaleRate",true],["销售额目标","amountTarget",false],["实际签约额","amountActual",false],["金额完成率","amountRate",true]];
+  return <section className="sales-scorecard" aria-label="年度销售指标">
+    <div className="scorecard-head"><h2><Target size={19}/>{data.year} 年销售与规模目标</h2><span className={error?"scorecard-error":"scorecard-status"}>{error?"同步异常 · 保留上次数据":"自动刷新 · "+checked}</span></div>
+    <div className="scorecard-overflow"><table className="scorecard-table scorecard-vertical"><thead><tr><th scope="col">指标</th>{cols.map(c=><th key={c.name} scope="col">{c.name}</th>)}</tr></thead>
+      <tbody>{lines.map(([label,k,rate],j)=><tr key={k} className={j===3?"scorecard-section-start":""}><th scope="row">{label}</th>{cols.map(c=><td key={c.name}
+        className={rate?c[k]==null?"scorecard-unknown":"scorecard-rate":""}
+        title={k==="amountTarget"?c.goalTitle:k==="amountActual"?c.actualTitle:undefined}>{c[k]??"—"}</td>)}</tr>)}</tbody>
+    </table></div>
+  </section>
+}
+
+
+
+export function RegionalSales({data}:{data:RegionalSalesData|null,report:Report|null,now:number}){
+  if(!data)return null;
+  return <section className="work-block regional-sales" aria-label="各板块问题与下一步">
+    <div className="regional-heading"><h3>各板块问题与下一步</h3><span className="muted">{data.asOf} 更新</span></div>
+    <div className="regional-detail-list">{data.regions.map((r,i)=><article className="regional-detail-row" key={r.id}>
+      <div className="regional-heading"><h4>{r.company||regions[i]}</h4><span className="regional-owner">{r.owner}</span></div>
+      {r.issues.length?<ul className="regional-issue-list">{r.issues.map(t=><li key={t}>{t}</li>)}</ul>:<p className="muted">暂无已记录问题。</p>}
+    </article>)}</div>
   </section>
 }

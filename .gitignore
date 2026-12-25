@@ -21,3 +21,6 @@ account-registry/
 account-keys/
 
 regional-sales.json
+
+regional-sales*.json
+regional-fx-cache.json

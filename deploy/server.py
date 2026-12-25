@@ -6,9 +6,9 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 from http.cookies import SimpleCookie
 try:
-    from regional_sales import load_sales
+    from regional_sales import current_sales,update_actuals
 except ModuleNotFoundError:
-    from deploy.regional_sales import load_sales
+    from deploy.regional_sales import current_sales,update_actuals
 BASE = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("SHIXU_DATA", str(BASE/"data")))
 DB = DATA/"work.sqlite3"
@@ -31,12 +31,22 @@ def init():
         CREATE TABLE IF NOT EXISTS task_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,task_id TEXT NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS report(id INTEGER PRIMARY KEY CHECK(id=1),generated INTEGER NOT NULL,payload TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY,value TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS attempts(key TEXT PRIMARY KEY,n INTEGER NOT NULL,until INTEGER NOT NULL);""")
+        CREATE TABLE IF NOT EXISTS attempts(key TEXT PRIMARY KEY,n INTEGER NOT NULL,until INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS usage_daily(day TEXT NOT NULL,event TEXT NOT NULL,n INTEGER NOT NULL,PRIMARY KEY(day,event));""")
         snapshot=DATA/"report.json"
         if snapshot.is_file():
             r=json.loads(snapshot.read_text()); valid_report(r,False)
             c.execute("INSERT OR IGNORE INTO report VALUES(1,?,?)",(r["generated"],json.dumps(r,ensure_ascii=False)))
     os.chmod(DB,0o600)
+def usage(c,event):
+    import datetime
+    day=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date().isoformat()
+    try:c.execute("INSERT INTO usage_daily VALUES(?,?,1) ON CONFLICT(day,event) DO UPDATE SET n=n+1",(day,event))
+    except sqlite3.Error:pass
+def usage_summary(c):
+    import datetime
+    start=(datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date()-datetime.timedelta(days=7)).isoformat()
+    return {"since":start,"counts":[dict(r) for r in c.execute("SELECT day,event,n FROM usage_daily WHERE day>=? ORDER BY day,event",(start,))]}
 def valid_report(r,fresh=True):
     assert isinstance(r,dict) and set(r)=={"generated","excluded","items","days"}
     assert type(r["generated"]) is int and (not fresh or abs(ms()-r["generated"])<=900000)
@@ -89,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(n))
     def all(self,c):
         r=c.execute("SELECT payload FROM report WHERE id=1").fetchone()
-        return {"tasks":[json.loads(i[0]) for i in c.execute("SELECT data FROM tasks ORDER BY updated DESC")],"report":json.loads(r[0]) if r else None,"regionalSales":load_sales(DATA)}
+        return {"tasks":[json.loads(i[0]) for i in c.execute("SELECT data FROM tasks ORDER BY updated DESC")],"report":json.loads(r[0]) if r else None,"regionalSales":current_sales(DATA,c)}
     def do_GET(self):
         p=urlsplit(self.path).path
         if p=="/health": return self.answer(200,{"ok":True})
@@ -99,7 +109,12 @@ class Handler(BaseHTTPRequestHandler):
                 who=self.session(c)
                 if p=="/api/session":return self.answer(200,{"role":who["role"] if who else "guest"})
                 if not who:return self.error(401,"请登录后重试")
-                if p=="/api/tasks":return self.answer(200,self.all(c))
+                if p=="/api/usage":
+                    if who["role"]!="owner":return self.error(403,"仅管理员可查看使用统计")
+                    return self.answer(200,usage_summary(c))
+                if p=="/api/tasks":
+                    if urlsplit(self.path).query=="initial=1":usage(c,"dashboard_open");c.commit()
+                    return self.answer(200,self.all(c))
                 return self.error(404,"未找到")
         if p=="/signout-with-chatgpt": return self.answer(303,"",extra=(("Location","/"),))
         if p=="/":p="/index.html"
@@ -112,14 +127,19 @@ class Handler(BaseHTTPRequestHandler):
         try:
             with db() as c:
                 c.execute("BEGIN IMMEDIATE")
-                if p=="/api/work-sync":
+                if p in ("/api/work-sync","/api/regional-sales-sync"):
                     token=self.headers.get("Authorization","").removeprefix("Bearer ")
                     stored=c.execute("SELECT value FROM settings WHERE name='sync_hash'").fetchone()
                     if not token or not stored or not hmac.compare_digest(stored[0],digest(token)) or self.headers.get("Origin"):return self.error(403,"service only")
-                    data=self.jsonbody();valid_report(data);old=c.execute("SELECT generated FROM report WHERE id=1").fetchone()
+                    data=self.jsonbody()
+                    if p=="/api/regional-sales-sync":
+                        if self.headers.get("Sec-Fetch-Site") or self.headers.get("X-Forwarded-For") or self.session(c):return self.error(403,"service only")
+                        if not update_actuals(DATA,c,data,ms()):return self.error(409,"stale or incomplete")
+                        usage(c,"crm_snapshot");c.commit();return self.answer(200,{"verified":True,"generated":data["generated"]})
+                    valid_report(data);old=c.execute("SELECT generated FROM report WHERE id=1").fetchone()
                     if old and old[0]>=data["generated"]:return self.error(409,"stale")
                     c.execute("INSERT INTO report VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET generated=excluded.generated,payload=excluded.payload",(data["generated"],json.dumps(data,ensure_ascii=False)))
-                    c.commit(); return self.answer(200,{"verified":True,"generated":data["generated"],"items":len(data["items"]),"days":len(data["days"])})
+                    usage(c,"work_snapshot");c.commit(); return self.answer(200,{"verified":True,"generated":data["generated"],"items":len(data["items"]),"days":len(data["days"])})
                 if self.headers.get("x-shixu")!="1" or self.headers.get("Sec-Fetch-Site")=="cross-site":return self.error(403,"无效请求")
                 if p=="/api/login":
                     data=self.jsonbody();a=str(data.get("account","")).strip().lower();pw=str(data.get("password",""))
@@ -134,7 +154,7 @@ class Handler(BaseHTTPRequestHandler):
                         c.execute("INSERT INTO attempts VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET n=excluded.n,until=excluded.until",(k,n,ms()+900000));c.commit();return self.error(401,"账号或密码错误")
                     c.execute("DELETE FROM attempts WHERE key=?",(k,));c.execute("DELETE FROM sessions WHERE expiry<?",(ms(),))
                     t=secrets.token_urlsafe(32);c.execute("INSERT INTO sessions VALUES(?,?,?)",(digest(t),u["id"],ms()+28800000))
-                    c.commit(); return self.answer(200,{"role":u["role"]},extra=(("Set-Cookie",self.cookie_value(t,28800)),))
+                    usage(c,"login_success");c.commit(); return self.answer(200,{"role":u["role"]},extra=(("Set-Cookie",self.cookie_value(t,28800)),))
                 who=self.session(c)
                 if not who:return self.error(401,"请登录后重试")
                 if p=="/api/password":
@@ -173,7 +193,7 @@ class Handler(BaseHTTPRequestHandler):
                     old=json.loads(row["data"]);now=max(now,row["updated"]+1)
                     task={**fields,"id":task_id,"created":old["created"],"updated":now,"completed":(old.get("completed") or now) if fields["status"]=="done" else None,"sample":False}
                     c.execute("UPDATE tasks SET updated=?,data=? WHERE id=?",(now,json.dumps(task,ensure_ascii=False),task_id))
-                c.execute("INSERT INTO task_audit(task_id,actor,action,at) VALUES(?,?,?,?)",(task_id,who["id"],op,now));c.commit()
+                c.execute("INSERT INTO task_audit(task_id,actor,action,at) VALUES(?,?,?,?)",(task_id,who["id"],op,now));usage(c,"task_"+op);c.commit()
                 return self.answer(200,{"task":task})
         except (AssertionError,KeyError,ValueError,TypeError,AttributeError):return self.error(400,"请求字段或格式不正确")
         except sqlite3.Error as e:

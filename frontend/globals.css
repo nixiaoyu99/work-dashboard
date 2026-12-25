@@ -499,3 +499,53 @@ kbd{font:500 .75rem -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:.
 .regional-issues h5{display:flex;align-items:center;gap:6px;font-size:.88rem}
 .regional-issues ul{padding-left:19px;margin:8px 0}.regional-issues li+li{margin-top:5px}.regional-issues small{font-size:.75rem;color:#806a4c}
 @media(max-width:700px){.regional-cards{grid-template-columns:1fr}.regional-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.regional-summary>div:last-child{grid-column:1/-1}.regional-card{padding:13px}}
+
+/* Compact annual sales table. Normal flow, no sticky or fixed header. */
+.sales-scorecard{background:#fff;border:1px solid #d9e3f3;border-radius:12px;padding:14px;margin:16px 0;box-shadow:0 2px 6px #21314d09}
+.scorecard-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.scorecard-head h2{display:flex;align-items:center;gap:7px;font-size:1.05rem;color:#1b365a;font-weight:650}
+.scorecard-head h2 svg{color:#3168ee}.scorecard-status,.scorecard-error{font-size:.75rem;color:#647287}.scorecard-error{color:#b42318}
+.scorecard-overflow{overflow-x:auto;scrollbar-width:thin}
+.scorecard-table{width:100%;border-collapse:collapse;font-size:.9rem;white-space:nowrap;text-align:left;line-height:1.4}
+.scorecard-table th,.scorecard-table td{padding:9px 8px;border-bottom:1px solid #e8edf5;font-variant-numeric:tabular-nums}
+.scorecard-table thead th{background:#f5f7fc;color:#4c607b;font-size:.8rem;font-weight:550}
+.scorecard-table tbody th{font-weight:600;white-space:normal;overflow-wrap:anywhere}
+.scorecard-table td:nth-child(3){font-weight:550;color:#193b70}
+.scorecard-table tfoot{background:#eef4fe;font-weight:650;color:#173b73}
+.scorecard-table tfoot th{white-space:normal}
+.scorecard-unknown{color:#7a8799}.scorecard-rate{color:#225fc0;font-weight:600}
+.scorecard-foot{margin-top:8px;font-size:.74rem;color:#69768a;line-height:1.4}
+.regional-detail-list{margin-top:10px}
+.regional-detail-row{padding:13px 0;border-top:1px solid #e8edf5}
+.regional-detail-row h4{margin:0;font-size:1rem}
+.regional-detail-row .regional-scope{margin:3px 0 6px}
+.regional-detail-row .regional-stage{border:none;padding:6px 0}
+.regional-issue-list{margin:6px 0 0;padding-left:18px;font-size:.85rem;line-height:1.6;color:#68522f}
+.regional-issue-list li+li{margin-top:3px}
+.region-bar{grid-template-columns:minmax(85px,1.05fr) minmax(35px,2fr) 30px}.region-bar>span{overflow-wrap:anywhere}
+@media(max-width:700px){
+  .sales-scorecard{padding:10px 8px}
+  .scorecard-head h2{font-size:1rem}.scorecard-head h2 svg{width:16px;height:16px}
+  .scorecard-status,.scorecard-error{font-size:.7rem}
+  .scorecard-table{font-size:.8rem}
+  .scorecard-table th,.scorecard-table td{padding:8px 4px}
+  .scorecard-table thead th{font-size:.75rem}
+  .scorecard-table tbody th{max-width:110px;min-width:64px}
+  .scorecard-foot{font-size:.7rem}
+  .region-bar{grid-template-columns:100px 1fr 25px}
+}
+
+/* A single transposed table: total is the first data column, metrics run vertically. */
+.scorecard-vertical{min-width:570px;table-layout:fixed;white-space:normal;text-align:center}
+.scorecard-vertical th:first-child{width:108px;text-align:left}
+.scorecard-vertical thead th{vertical-align:bottom;padding:9px 5px;overflow-wrap:anywhere}
+.scorecard-vertical thead th:last-child,.scorecard-vertical tbody td:last-child{background:#eaf1fc;color:#173b73;font-weight:650}
+.scorecard-vertical tbody th{font-weight:500;color:#536781;font-size:.82rem}
+.scorecard-vertical td{overflow-wrap:anywhere;font-size:.88rem}
+.scorecard-vertical .scorecard-section-start th,.scorecard-vertical .scorecard-section-start td{border-top:2px solid #dce6f5}
+.scorecard-vertical tbody tr:nth-child(1) td,.scorecard-vertical tbody tr:nth-child(4) td{font-weight:600;color:#203e63}
+.scorecard-vertical tbody tr:last-child td,.scorecard-vertical tbody tr:last-child th{border-bottom:0}
+@media(max-width:700px){.scorecard-vertical{min-width:480px}.scorecard-vertical th:first-child{width:74px}.scorecard-vertical td,.scorecard-vertical tbody th{font-size:.77rem}.scorecard-vertical th,.scorecard-vertical td{padding:8px 4px}}
+
+.sales-period{margin:7px 0 8px;font-size:.8rem}.sales-stage-table{text-align:center;min-width:425px;table-layout:fixed;white-space:normal}.sales-stage-table th:first-child{text-align:left;width:55px}.sales-stage-table th{overflow-wrap:anywhere}.sales-stage-table td:last-child,.sales-stage-table thead th:last-child{background:#eef4fe;color:#173b73;font-weight:600}.sales-stage-table td{padding:6px 4px}.regional-sales{margin-bottom:0}.regional-detail-row:last-child{padding-bottom:0}.regional-issue-list{margin-top:8px}
+@media(max-width:700px){.sales-stage-table{min-width:390px}.sales-stage-table th:first-child{width:43px}.sales-stage-table th,.sales-stage-table td{padding:5px 3px;font-size:.74rem}}

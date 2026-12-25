@@ -1,6 +1,7 @@
 # Opt-in only: use on trusted company LAN or VPN. Public HTTP exposes credentials and session cookies.
 # Enable SHIXU_ALLOW_HTTP=1 in the backend service, and restrict ingress to the approved network.
 location = /api/work-sync { return 403; } # CRM sync uses the private local backend only
+location = /api/regional-sales-sync { return 403; } # CRM sync uses private backend only
 location / {
     proxy_pass http://127.0.0.1:18083;
     proxy_set_header Host $host;
