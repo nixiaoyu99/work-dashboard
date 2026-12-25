@@ -109,6 +109,9 @@ def decrypt_bundle(bundle, recipient_cert, recipient_key, signer_cert):
         require(plain.stat().st_size<=MAX,'manifest too large')
         return validate_manifest(json.loads(plain.read_bytes()))
 
+def credential_fingerprint(x):
+    return hashlib.sha256(((x['salt'] or '')+':'+(x['passhash'] or '')).encode()).hexdigest()
+
 def apply_manifest(data_dir, m):
     m=validate_manifest(m); path=Path(data_dir).resolve()/'work.sqlite3'
     require(path.is_file(),'production database must be initialized first')
@@ -118,6 +121,7 @@ def apply_manifest(data_dir, m):
         c.execute('BEGIN IMMEDIATE')
         try:
             c.execute('CREATE TABLE IF NOT EXISTS account_sync_state(id INTEGER PRIMARY KEY CHECK(id=1),rev INTEGER NOT NULL,digest TEXT NOT NULL,managed TEXT NOT NULL)')
+            c.execute('CREATE TABLE IF NOT EXISTS account_credential_origin(id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL)')
             previous=c.execute('SELECT rev,digest,managed FROM account_sync_state WHERE id=1').fetchone()
             if previous:
                 require(m['revision']>=previous[0],'stale account bundle')
@@ -130,14 +134,21 @@ def apply_manifest(data_dir, m):
                 if i in existing and i not in managed:
                     require(existing[i]['email']==x['email'],'existing account identity mismatch; reconcile first')
                     require(not (existing[i]['passhash'] and not x['passhash']),'activated production account has pending central password; reconcile first')
+            # Preserve self-chosen server passwords when the central credential itself has not changed.
+            origins=dict(c.execute('SELECT id,fingerprint FROM account_credential_origin'))
+            source_fingerprints={i:credential_fingerprint(x) for i,x in incoming.items()}
+            for i,x in list(incoming.items()):
+                if i in existing and (origins.get(i) or credential_fingerprint(existing[i]))==source_fingerprints[i] and x['passhash']:
+                    incoming[i]={**x,'salt':existing[i]['salt'],'passhash':existing[i]['passhash']}
             for i in managed-set(incoming):
-                c.execute('DELETE FROM sessions WHERE user=?',(i,));c.execute('DELETE FROM users WHERE id=?',(i,))
+                c.execute('DELETE FROM sessions WHERE user=?',(i,));c.execute('DELETE FROM users WHERE id=?',(i,));c.execute('DELETE FROM account_credential_origin WHERE id=?',(i,))
             # Delete changed rows before reinsertion to handle email reassignment atomically.
             changed=[i for i,x in incoming.items() if existing.get(i)!=x]
             for i in changed:
                 c.execute('DELETE FROM sessions WHERE user=?',(i,));c.execute('DELETE FROM users WHERE id=?',(i,))
             for i in changed:
                 x=incoming[i];c.execute('INSERT INTO users(id,email,role,salt,passhash) VALUES(?,?,?,?,?)',tuple(x[k] for k in ('id','email','role','salt','passhash')))
+            for i,fingerprint in source_fingerprints.items():c.execute('INSERT OR REPLACE INTO account_credential_origin VALUES(?,?)',(i,fingerprint))
             c.execute('INSERT OR REPLACE INTO account_sync_state VALUES(1,?,?,?)',(m['revision'],digest,json.dumps(sorted(incoming))))
             c.execute('COMMIT')
         except BaseException:

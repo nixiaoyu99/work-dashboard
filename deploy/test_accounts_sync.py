@@ -26,7 +26,12 @@ class SyncTest(unittest.TestCase):
             with self.assertRaises(ValueError):s.apply_manifest(data,m)
             with sqlite3.connect(db) as c:c.execute('DELETE FROM users')
             self.assertEqual(s.apply_manifest(data,m),'applied');self.assertEqual(s.apply_manifest(data,m),'unchanged')
-            with sqlite3.connect(db) as c:c.execute('INSERT INTO sessions VALUES("s","reader",1)');c.execute('INSERT INTO sessions VALUES("o","owner",1)')
+            with sqlite3.connect(db) as c:
+                c.execute('UPDATE users SET salt=?,passhash=? WHERE id=?',('f'*32,'e'*64,'reader'))
+            s.set_role(registry,'reader','viewer');changed=s.manifest(registry);self.assertEqual(s.apply_manifest(data,changed),'applied')
+            with sqlite3.connect(db) as c:
+                self.assertEqual(c.execute('SELECT role,salt,passhash FROM users WHERE id="reader"').fetchone(),('viewer','f'*32,'e'*64))
+                c.execute('INSERT INTO sessions VALUES("s","reader",1)');c.execute('INSERT INTO sessions VALUES("o","owner",1)')
             s.revoke(registry,'reader');s.set_password(registry,'owner','synthetic-replacement-123')
             nextbundle=d/'second.cms';s.export_bundle(registry,sc,sk,rc,nextbundle)
             self.assertEqual(s.apply_manifest(data,s.decrypt_bundle(nextbundle,rc,rk,sc)),'applied')

@@ -47,5 +47,13 @@ class Test(unittest.TestCase):
         self.assertEqual(self.req("POST","/api/work-sync",report,token=self.sync)[0],409)
         self.assertEqual(self.req("POST","/api/logout",cookie=owner)[0],200)
         self.assertEqual(self.req("GET","/api/tasks",cookie=owner)[0],401)
+        replacement="synthetic-new-password-123"
+        self.assertEqual(self.req("POST","/api/password",{"current":"wrong","new":replacement},editor)[0],401)
+        self.assertEqual(self.req("POST","/api/password",{"current":self.pw,"new":"short"},editor)[0],400)
+        self.assertEqual(self.req("POST","/api/password",{"current":self.pw,"new":replacement},editor,secure=False)[0],426)
+        self.assertEqual(self.req("POST","/api/password",{"current":self.pw,"new":replacement},editor)[0],200)
+        self.assertEqual(self.req("GET","/api/tasks",cookie=editor)[0],401)
+        self.assertEqual(self.req("POST","/api/login",{"account":"test-editor","password":self.pw})[0],401)
+        self.assertEqual(self.req("POST","/api/login",{"account":"test-editor","password":replacement})[0],200)
         self.assertEqual(self.req("GET","/")[0],200)
 if __name__=="__main__":unittest.main(verbosity=2)

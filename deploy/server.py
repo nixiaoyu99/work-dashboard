@@ -21,6 +21,7 @@ def init():
         c.executescript("""PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,email TEXT UNIQUE,role TEXT NOT NULL,salt TEXT,passhash TEXT);
         CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,user TEXT NOT NULL,expiry INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS account_credential_origin(id TEXT PRIMARY KEY,fingerprint TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,updated INTEGER NOT NULL,data TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS task_audit(id INTEGER PRIMARY KEY AUTOINCREMENT,task_id TEXT NOT NULL,actor TEXT NOT NULL,action TEXT NOT NULL,at INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS report(id INTEGER PRIMARY KEY CHECK(id=1),generated INTEGER NOT NULL,payload TEXT NOT NULL);
@@ -126,6 +127,21 @@ class Handler(BaseHTTPRequestHandler):
                     c.commit(); return self.answer(200,{"role":u["role"]},extra=(("Set-Cookie","__Host-shixu="+t+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=28800"),))
                 who=self.session(c)
                 if not who:return self.error(401,"请登录后重试")
+                if p=="/api/password":
+                    x=self.jsonbody();assert set(x)=={"current","new"} and isinstance(x["current"],str) and isinstance(x["new"],str)
+                    current,new=x["current"],x["new"]
+                    if not 1<=len(current)<=200 or not 12<=len(new)<=200 or current==new:return self.error(400,"新密码应至少12个字符且不同于当前密码")
+                    k=digest("password-change:"+who["id"]);attempt=c.execute("SELECT n,until FROM attempts WHERE key=?",(k,)).fetchone();now=ms()
+                    if attempt and attempt[0]>=5 and attempt[1]>now:return self.error(429,"尝试过多，请稍后再试")
+                    u=c.execute("SELECT salt,passhash FROM users WHERE id=?",(who["id"],)).fetchone()
+                    if not hmac.compare_digest(hashpass(current,bytes.fromhex(u["salt"])),u["passhash"]):
+                        n=attempt[0]+1 if attempt and attempt[1]>now else 1
+                        c.execute("INSERT OR REPLACE INTO attempts VALUES(?,?,?)",(k,n,now+900000));c.commit();return self.error(401,"当前密码错误")
+                    origin=digest(u["salt"]+":"+u["passhash"])
+                    c.execute("INSERT OR IGNORE INTO account_credential_origin VALUES(?,?)",(who["id"],origin))
+                    salt=secrets.token_bytes(16);c.execute("UPDATE users SET salt=?,passhash=? WHERE id=?",(salt.hex(),hashpass(new,salt),who["id"]))
+                    c.execute("DELETE FROM sessions WHERE user=?",(who["id"],));c.execute("DELETE FROM attempts WHERE key=?",(k,));c.commit()
+                    return self.answer(200,{"ok":True},extra=(("Set-Cookie","__Host-shixu=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0"),))
                 if p=="/api/logout":
                     jar=SimpleCookie(self.headers.get("Cookie",""));c.execute("DELETE FROM sessions WHERE token=?",(digest(jar["__Host-shixu"].value),))
                     c.commit(); return self.answer(200,{"ok":True},extra=(("Set-Cookie","__Host-shixu=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0"),))
@@ -163,7 +179,7 @@ def main():
         with db() as c: assert c.execute("SELECT 1 FROM users WHERE id=?",(a.account,)).fetchone(),"unknown account"
         password=getpass.getpass("New password (12+ characters): ");assert 12<=len(password)<=200 and password==getpass.getpass("Confirm: "),"password mismatch or length"
         salt=secrets.token_bytes(16)
-        with db() as c:c.execute("UPDATE users SET salt=?,passhash=? WHERE id=?",(salt.hex(),hashpass(password,salt),a.account));c.execute("DELETE FROM sessions WHERE user=?",(a.account,))
+        with db() as c:c.execute("UPDATE users SET salt=?,passhash=? WHERE id=?",(salt.hex(),hashpass(password,salt),a.account));c.execute("DELETE FROM sessions WHERE user=?",(a.account,));c.execute("DELETE FROM account_credential_origin WHERE id=?",(a.account,))
         print("Account activated.");return
     if a.action=="sync-token":
         token=secrets.token_urlsafe(40)
