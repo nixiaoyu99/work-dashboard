@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Dedicated work-only self-hosted backend, stdlib Python and SQLite."""
-import argparse, getpass, hashlib, hmac, json, mimetypes, os, re, secrets, sqlite3, time, uuid
+import argparse, getpass, hashlib, hmac, json, logging, mimetypes, os, re, secrets, sqlite3, time, uuid
 from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit
@@ -172,7 +172,12 @@ class Handler(BaseHTTPRequestHandler):
                 c.execute("INSERT INTO task_audit(task_id,actor,action,at) VALUES(?,?,?,?)",(task_id,who["id"],op,now));c.commit()
                 return self.answer(200,{"task":task})
         except (AssertionError,KeyError,ValueError,TypeError,AttributeError):return self.error(400,"请求字段或格式不正确")
-        except sqlite3.Error:return self.error(503,"暂时无法保存，请重试")
+        except sqlite3.Error as e:
+            code=getattr(e,"sqlite_errorname",type(e).__name__)
+            logging.getLogger("shixu").warning("Database operation failed: %s",code)
+            if code.startswith("SQLITE_READONLY") or "readonly" in str(e).lower():return self.error(503,"账号数据库无法写入，请联系管理员修复权限")
+            if code.startswith(("SQLITE_BUSY","SQLITE_LOCKED")) or "locked" in str(e).lower():return self.error(503,"账号数据库暂时被占用，请稍后重试")
+            return self.error(503,"后台数据库暂时无法保存，请联系管理员查看日志")
 def main():
     os.umask(0o077); p=argparse.ArgumentParser();p.add_argument("action",choices=["serve","init","add-user","set-password","sync-token"]);p.add_argument("account",nargs="?");p.add_argument("--email");p.add_argument("--role",choices=["owner","editor","viewer"],default="viewer");p.add_argument("--port",type=int,default=18083);a=p.parse_args();init()
     if a.action=="init":print("Initialized. Accounts disabled until password setup.");return
