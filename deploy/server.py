@@ -6,9 +6,9 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlsplit
 from http.cookies import SimpleCookie
 try:
-    from regional_sales import current_sales,update_actuals
+    from regional_sales import current_sales,update_actuals,crm_snapshot
 except ModuleNotFoundError:
-    from deploy.regional_sales import current_sales,update_actuals
+    from deploy.regional_sales import current_sales,update_actuals,crm_snapshot
 BASE = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("SHIXU_DATA", str(BASE/"data")))
 DB = DATA/"work.sqlite3"
@@ -99,7 +99,7 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(n))
     def all(self,c):
         r=c.execute("SELECT payload FROM report WHERE id=1").fetchone()
-        return {"tasks":[json.loads(i[0]) for i in c.execute("SELECT data FROM tasks ORDER BY updated DESC")],"report":json.loads(r[0]) if r else None,"regionalSales":current_sales(DATA,c)}
+        return {"tasks":[json.loads(i[0]) for i in c.execute("SELECT data FROM tasks ORDER BY updated DESC")],"report":json.loads(r[0]) if r else None,"regionalSales":current_sales(DATA,c),"crm":crm_snapshot(DATA,c)}
     def do_GET(self):
         p=urlsplit(self.path).path
         if p=="/health": return self.answer(200,{"ok":True})
@@ -135,7 +135,7 @@ class Handler(BaseHTTPRequestHandler):
                     if p=="/api/regional-sales-sync":
                         if self.headers.get("Sec-Fetch-Site") or self.headers.get("X-Forwarded-For") or self.session(c):return self.error(403,"service only")
                         if not update_actuals(DATA,c,data,ms()):return self.error(409,"stale or incomplete")
-                        usage(c,"crm_snapshot");c.commit();return self.answer(200,{"verified":True,"generated":data["generated"]})
+                        usage(c,"crm_snapshot");c.commit();return self.answer(200,{"verified":True,"generated":data["generated"],**({"projects":len(data["projects"])} if "projects" in data else {})})
                     valid_report(data);old=c.execute("SELECT generated FROM report WHERE id=1").fetchone()
                     if old and old[0]>=data["generated"]:return self.error(409,"stale")
                     c.execute("INSERT INTO report VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET generated=excluded.generated,payload=excluded.payload",(data["generated"],json.dumps(data,ensure_ascii=False)))

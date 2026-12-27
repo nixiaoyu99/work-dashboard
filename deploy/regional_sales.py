@@ -1,5 +1,5 @@
 """Private regional sales config, verified aggregates, and public-quote conversion."""
-import datetime,json,math,os,tempfile,threading,time,urllib.request
+import datetime,json,math,os,re,tempfile,threading,time,urllib.request
 from pathlib import Path
 REGIONS=("hq","sea","spanish","us")
 FX_URL="https://biquote.io/api/latest?symbols=USDCNY"
@@ -108,15 +108,48 @@ def latest_fx(data,seed=None,fetch=None):
         except OSError:pass
         return result
 def valid_actuals(x,year,now=None):
-    assert isinstance(x,dict) and set(x)=={"year","generated","regions"} and x["year"]==year
+    assert isinstance(x,dict) and {"year","generated","regions"} <= set(x) <= {"year","generated","regions","projects"} and x["year"]==year
     assert type(x["generated"]) is int and (now is None or abs(now-x["generated"])<=900000)
     assert isinstance(x["regions"],list) and len(x["regions"])==4 and tuple(r["id"] for r in x["regions"])==REGIONS
     for r in x["regions"]:
         assert set(r)=={"id","actual","actualMW","actualAsOf"}
         valid_actual(r,year)
         if now is not None and r["actualAsOf"]:assert r["actualAsOf"]<=datetime.datetime.fromtimestamp(now/1000,datetime.timezone(datetime.timedelta(hours=8))).date().isoformat()
+    if "projects" in x:valid_projects(x["projects"])
     return x
 ACTUAL_KEY="regional_sales_actuals"
+PROJECT_KEY="regional_crm_projects"
+STAGES=("lead","qualified","solution","quote","contract","delivery","collection","closed","lost")
+def valid_projects(rows):
+    # Only a compact, non-sensitive management projection; missing actions are visible exceptions.
+    assert isinstance(rows,list) and len(rows)<=500
+    refs=set()
+    for r in rows:
+        assert isinstance(r,dict) and set(r)=={"ref","region","stage","owner","next","due","blocked"}
+        assert isinstance(r["ref"],str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,60}",r["ref"]) and r["ref"] not in refs
+        refs.add(r["ref"])
+        assert r["region"] in REGIONS and r["stage"] in STAGES and type(r["blocked"]) is bool
+        for k,n in (("owner",60),("next",160)):
+            assert isinstance(r[k],str) and len(r[k])<=n and not re.search(r"https?://|@|[\r\n]|\d{9,}",r[k],re.I)
+        assert r["due"] is None or day(r["due"])
+    return rows
+def crm_snapshot(data,c):
+    # Independent timestamps prevent a successful KPI-only refresh from disguising an old project snapshot.
+    result={"aggregateAt":None,"projectsAt":None,"projects":None}
+    base=load_sales(data)
+    if not base:return result
+    row=c.execute("SELECT value FROM settings WHERE name=?",(ACTUAL_KEY,)).fetchone()
+    if row:
+        try:result["aggregateAt"]=valid_actuals(json.loads(row[0]),base["year"])["generated"]
+        except (AssertionError,ValueError,TypeError,KeyError):pass
+    row=c.execute("SELECT value FROM settings WHERE name=?",(PROJECT_KEY,)).fetchone()
+    if row:
+        try:
+            x=json.loads(row[0])
+            assert type(x["generated"]) is int and x["year"]==base["year"]
+            result.update(projectsAt=x["generated"],projects=valid_projects(x["projects"]))
+        except (AssertionError,ValueError,TypeError,KeyError):pass
+    return result
 def current_sales(data,c,fetch=None):
     x=load_sales(data)
     if not x:return None
@@ -137,7 +170,12 @@ def update_actuals(data,c,x,now):
     previous=old["regions"] if old else base["regions"]
     for p,r in zip(previous,x["regions"]):
         if p["actual"] is not None and r["actual"] is None or p["actualMW"] is not None and r["actualMW"] is None or p["actualAsOf"] and (not r["actualAsOf"] or r["actualAsOf"]<p["actualAsOf"]):return False
-    c.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",(ACTUAL_KEY,json.dumps(x,ensure_ascii=False)));return True
+    aggregate={k:v for k,v in x.items() if k!="projects"}
+    c.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",(ACTUAL_KEY,json.dumps(aggregate,ensure_ascii=False)))
+    if "projects" in x:
+        project={"year":x["year"],"generated":x["generated"],"projects":x["projects"]}
+        c.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",(PROJECT_KEY,json.dumps(project,ensure_ascii=False)))
+    return True
 if __name__=="__main__":
     import argparse,sys
     from activate_accounts import real_service

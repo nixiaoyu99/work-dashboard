@@ -75,6 +75,41 @@ class Test(unittest.TestCase):
         self.assertEqual(self.req("POST","/api/login",{"account":"test-editor","password":self.pw})[0],401)
         self.assertEqual(self.req("POST","/api/login",{"account":"test-editor","password":replacement})[0],200)
         self.assertEqual(self.req("GET","/")[0],200)
+    def test_crm_sales_closure(self):
+        import copy
+        today=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date().isoformat()
+        kpi=regional_sample();kpi["year"]=int(today[:4]);(pathlib.Path(self.temp.name)/"regional-sales.json").write_text(json.dumps(kpi))
+        status,_,cookie=self.req("POST","/api/login",{"account":"test-editor","password":self.pw});self.assertEqual(status,200);editor=cookie.split(";")[0]
+        get=lambda:json.loads(self.req("GET","/api/tasks",cookie=editor)[1])
+        self.assertEqual(get()["crm"],{"aggregateAt":None,"projectsAt":None,"projects":None})
+        a={"year":kpi["year"],"generated":self.m.ms(),"regions":[{"id":r["id"],"actual":1000,"actualMW":0.5,"actualAsOf":today} for r in kpi["regions"]]}
+        row={"ref":"TEST-01","region":"hq","stage":"lead","owner":"测试销售","next":"确认客户需求","due":today,"blocked":False}
+        def submit(rows,stage=None):
+            import time
+            time.sleep(.005)
+            a["generated"]=self.m.ms()
+            if rows is not None:a["projects"]=rows
+            else:a.pop("projects",None)
+            return self.req("POST","/api/regional-sales-sync",a,token=self.sync)
+        self.assertEqual(submit([row])[0],200)
+        first=get()["crm"];self.assertEqual(first["projects"],[row])
+        self.assertEqual(self.req("GET","/api/tasks")[0],401)
+        for stage in ("qualified","solution","quote","contract","delivery","collection","closed"):
+            row["stage"]=stage;row["next"]="测试下一步" if stage!="closed" else "";row["due"]=today if stage!="closed" else None
+            status,b,_=submit([row]);self.assertEqual(status,200);self.assertEqual(json.loads(b)["projects"],1)
+            x=get();self.assertEqual(x["crm"]["projects"][0]["stage"],stage)
+            self.assertEqual(x["regionalSales"]["regions"][0]["actual"],1000)
+        last=get()["crm"]
+        self.assertEqual(submit([row,dict(row)])[0],400);self.assertEqual(get()["crm"], last)
+        self.assertEqual(submit([{**row,"next":"test@example.invalid"}])[0],400);self.assertEqual(get()["crm"],last)
+        self.assertEqual(submit(None)[0],200);after=get()["crm"]
+        self.assertGreater(after["aggregateAt"],last["aggregateAt"]);self.assertEqual(after["projectsAt"],last["projectsAt"])
+        self.assertEqual(after["projects"],last["projects"])
+        self.assertEqual(submit([])[0],200);self.assertEqual(get()["crm"]["projects"],[])
+        self.assertEqual(self.req("POST","/api/regional-sales-sync",a,token="wrong")[0],403)
+        self.assertEqual(self.req("POST","/api/regional-sales-sync",a,token=self.sync)[0],409)
+        self.assertEqual(self.req("POST","/api/regional-sales-sync",a,cookie=editor)[0],403)
+        self.assertEqual(len(get()["report"]["items"]),1)
     def test_opt_in_http(self):
         self.m.ALLOW_HTTP=True
         s,b,cookie=self.req("POST","/api/login",{"account":"test-owner","password":self.pw},secure=False)

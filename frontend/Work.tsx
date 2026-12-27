@@ -63,7 +63,7 @@ export function WorkDashboard({report,now,open,companyNames,afterSales}:{report:
   return <div className="work-dashboard">
     {stale&&<div className="error-bar"><CircleAlert size={16}/>已超过 36 小时未同步，以下是上次收到的记录。</div>}
     <section className="work-block sales progress-sales">
-      <div className="regional-heading"><h3><ChartNoAxesCombined size={19}/>四区销售进展</h3>
+      <div className="regional-heading"><h3><ChartNoAxesCombined size={19}/>四区销售活动（内部跟进记录）</h3>
         <div className="range">{[1,7,30].map(n=><button key={n} aria-pressed={period===n} onClick={()=>setPeriod(n)}>{n===1?"今天":"近 "+n+" 天"}</button>)}</div>
       </div>
       <p className="sales-period muted">{readable(start)} 至 {readable(end)} · {days.length?days.length+" 个记录日":"本期无记录"}</p>
