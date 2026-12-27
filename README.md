@@ -1,6 +1,6 @@
 # work-dashboard | 工作管理看板
 
-独立部署的经营看板：项目进度、销售业绩、重要事项；CRM 同步数据只读，销售数据统一在 CRM 维护；管理员及明确授权的编辑者可新增、编辑工作站自有工作事项，查看者只读。CRM 接入后按北京时间每天 09:00 与 17:00 增量同步。仓库仅含程序代码和合成测试，不含生产数据、员工名单、账号密码、API 或 SSH 密钥。
+独立部署的经营看板：项目进度、销售业绩、重要事项；CRM 同步数据只读，销售数据统一在 CRM 维护；管理员及明确授权的编辑者可新增、编辑工作站自有工作事项，查看者只读。CRM 接入后按北京时间每天 12:00 与 21:00 增量同步。仓库仅含程序代码和合成测试，不含生产数据、员工名单、账号密码、API 或 SSH 密钥。
 
 ## 部署（Ubuntu + Python 3.12）
 仓库含已编译的前端 `public/assets`；不需要 Node 或 npm 运行看板。将本仓库明确批准的版本部署至 `/apps/work`。创建独立低权限服务账户，生产数据库及配置放在代码目录外：
@@ -66,10 +66,14 @@ sudo python3 /apps/work/deploy/regional_sales.py --update-targets /path/to/regio
 ```
 命令定位运行中的服务，仅在私有数据目录安装或原子更新配置文件（0600），保留旧配置备份和已有实绩；如果不同年度则停止。现有数据库、账号、会话、任务、历史报告无需迁移或重置。页面每分钟读取快照。原有数据若未恢复，继续使用此前单独的恢复包。
 
-CRM 接口接通后，授权的本地同步程序通过现有私有服务令牌 POST `/api/regional-sales-sync`（JSON：year、generated Unix毫秒、四区 regions，每区 id、actual 原币有效净签约额、actualMW、actualAsOf），按北京时间09:00、17:00同步，不从网页或外部直接写CRM。反向代理阻断该服务写接口；缺失数据填 null，不填0。四区实绩日期一致且完整时才汇总，不覆盖已有更晚或已核实数据。
+CRM 接口接通后，授权的本地同步程序通过现有私有服务令牌 POST `/api/regional-sales-sync`（JSON：year、generated Unix毫秒、四区 regions，每区 id、actual 原币有效净签约额、actualMW、actualAsOf），按北京时间12:00、21:00同步，不从网页或外部直接写CRM。反向代理阻断该服务写接口；缺失数据填 null，不填0。四区实绩日期一致且完整时才汇总，不覆盖已有更晚或已核实数据。
 
 ## 每周使用复盘
 
 服务仅记录按北京时间日期分组的汇总计数（ dashboard_open、login_success、task_create、task_save、crm_snapshot、work_snapshot），不记录点击明细或人员标识。管理员登录后可查看 `/api/usage` 最近一周汇总；页面打开次数不是独立人数。由工作站负责人在已授权环境汇总，结合用户反馈复盘；未经批准不对外发布数据、变更权限或自动部署功能。
 
 测试：`python3 deploy/test_regional_sales.py`、`python3 deploy/test_server.py`（本机环回地址，合成账号、目标和行情）、原账号及报告回归测试。
+
+## GitHub 发布版本自动升级
+
+已批准的 main 版本可由公司服务器每天北京时间 03:00 检查并自动更新。在原服务健康且代码工作树干净时升级，不更改数据库位置、账号、私有数据或 Nginx 设置，失败回退代码并保持数据库。参见 [服务器一次性安装及验收](deploy/UPDATE.md)。

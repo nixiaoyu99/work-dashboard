@@ -1,0 +1,10 @@
+[Unit]
+Description=Receive approved GitHub Work Dashboard releases
+After=network-online.target shixu-work.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/shixu-work-update apply
+TimeoutStartSec=8min
+UMask=0077

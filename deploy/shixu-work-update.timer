@@ -1,0 +1,10 @@
+[Unit]
+Description=Check approved Work Dashboard releases daily at 03:00 Beijing time
+
+[Timer]
+OnCalendar=*-*-* 03:00:00 Asia/Shanghai
+Persistent=true
+Unit=shixu-work-update.service
+
+[Install]
+WantedBy=timers.target
