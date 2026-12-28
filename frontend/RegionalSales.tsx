@@ -11,7 +11,9 @@ const fmt=(v:number)=>v.toLocaleString("zh-CN",{maximumFractionDigits:3});
 export const money=(v:number,c:"CNY"|"USD")=>v>=1e8&&c==="CNY"?fmt(v/1e8)+"亿元":fmt(v/1e4)+(c==="USD"?"万美元":"万元");
 const pct=(actual:number,target:number)=>fmt(actual/target*100)+"%";
 const value=(v:number|null,c:"CNY"|"USD")=>v===null?"待核实":money(v,c);
-export function companyNames(data:RegionalSalesData|null){return regions.map((r,i)=>data?.regions[i]?.company||r)}
+const indonesiaCompany="Microgrid Engineering Indonesia";
+function companyName(r:Region|undefined,i:number){return r?.id==="sea"||(!r&&i===1)?indonesiaCompany:r?.company||regions[i]}
+export function companyNames(data:RegionalSalesData|null){return regions.map((_,i)=>companyName(data?.regions[i],i))}
 export function cny(data:RegionalSalesData,r:Region,amount:number|null):number|null{
   if(amount===null)return null;
   return r.currency==="CNY"?amount:amount===0?0:data.fxQuote?amount*data.fxQuote.rate:null;
@@ -31,7 +33,7 @@ export function SalesScorecard({data,readAt,crmAt,error=false}:{data:RegionalSal
   const fxTitle=quote?(quote.stale?"最近可用报价 ":"最新报价 ")+quote.source+" · 1 USD = "+quote.rate+" CNY · "+new Date(Date.parse(quote.at)+8*3600000).toISOString().slice(0,16).replace("T"," ")+" 北京时间":"尚无可用汇率";
   const actualMoney=(r:Region)=>r.actual===null?"待核实":cny(data,r,r.actual)===null?"待折算":money(cny(data,r,r.actual)!,"CNY");
   const cols:ScoreColumn[]=[...data.regions.map((r,i)=>({
-    name:r.company||regions[i],amountTarget:money(r.minimum,r.currency),amountActual:actualMoney(r),amountRate:r.actual===null?null:pct(r.actual,r.minimum),
+    name:companyName(r,i),amountTarget:money(r.minimum,r.currency),amountActual:actualMoney(r),amountRate:r.actual===null?null:pct(r.actual,r.minimum),
     scaleTarget:fmt(r.minimumMW)+" MW",scaleActual:r.actualMW===null?"待核实":fmt(r.actualMW)+" MW",scaleRate:r.actualMW===null?null:pct(r.actualMW,r.minimumMW),
     actualTitle:r.currency==="USD"?fxTitle:undefined
   })),{
@@ -57,7 +59,7 @@ export function RegionalSales({data}:{data:RegionalSalesData|null,report:Report|
   return <section className="work-block regional-sales" aria-label="各板块问题与下一步">
     <div className="regional-heading"><h3>各板块问题与下一步</h3><span className="muted">{data.asOf} 更新</span></div>
     <div className="regional-detail-list">{data.regions.map((r,i)=><article className="regional-detail-row" key={r.id}>
-      <div className="regional-heading"><h4>{r.company||regions[i]}</h4><span className="regional-owner">{r.owner}</span></div>
+      <div className="regional-heading"><h4>{companyName(r,i)}</h4><span className="regional-owner">{r.owner}</span></div>
       {r.issues.length?<ul className="regional-issue-list">{r.issues.map(t=><li key={t}>{t}</li>)}</ul>:<p className="muted">暂无已记录问题。</p>}
     </article>)}</div>
   </section>
