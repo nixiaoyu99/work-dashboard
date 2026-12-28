@@ -119,7 +119,7 @@ def valid_actuals(x,year,now=None):
     return x
 ACTUAL_KEY="regional_sales_actuals"
 PROJECT_KEY="regional_crm_projects"
-STAGES=("lead","qualified","solution","quote","contract","delivery","collection","closed","lost")
+STAGES=('lead', 'qualified', 'solution', 'negotiation', 'tender', 'won', 'lost', 'quote', 'contract', 'delivery', 'collection', 'closed')
 def valid_projects(rows):
     # Only a compact, non-sensitive management projection; missing actions are visible exceptions.
     assert isinstance(rows,list) and len(rows)<=500

@@ -94,12 +94,13 @@ class Test(unittest.TestCase):
         self.assertEqual(submit([row])[0],200)
         first=get()["crm"];self.assertEqual(first["projects"],[row])
         self.assertEqual(self.req("GET","/api/tasks")[0],401)
-        for stage in ("qualified","solution","quote","contract","delivery","collection","closed"):
-            row["stage"]=stage;row["next"]="测试下一步" if stage!="closed" else "";row["due"]=today if stage!="closed" else None
+        for stage in ("qualified","solution","negotiation","tender","won","lost","quote","contract","delivery","collection","closed"):
+            row["stage"]=stage;row["next"]="测试下一步" if stage not in ("won","lost","closed") else "";row["due"]=today if stage not in ("won","lost","closed") else None
             status,b,_=submit([row]);self.assertEqual(status,200);self.assertEqual(json.loads(b)["projects"],1)
             x=get();self.assertEqual(x["crm"]["projects"][0]["stage"],stage)
             self.assertEqual(x["regionalSales"]["regions"][0]["actual"],1000)
         last=get()["crm"]
+        self.assertEqual(submit([{**row,"stage":"unsupported"}])[0],400);self.assertEqual(get()["crm"],last)
         self.assertEqual(submit([row,dict(row)])[0],400);self.assertEqual(get()["crm"], last)
         self.assertEqual(submit([{**row,"next":"test@example.invalid"}])[0],400);self.assertEqual(get()["crm"],last)
         self.assertEqual(submit(None)[0],200);after=get()["crm"]
