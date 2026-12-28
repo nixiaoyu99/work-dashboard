@@ -53,7 +53,7 @@ export function SalesScorecard({data,readAt,crmAt,error=false}:{data:RegionalSal
 
 
 export function RegionalSales({data}:{data:RegionalSalesData|null,report:Report|null,now:number}){
-  if(!data)return null;
+  if(!data)return <section className="work-block regional-sales" aria-label="各板块问题与下一步"><h3>各板块问题与下一步</h3><p className="quiet-note">尚未收到板块资料，待同步。</p></section>;
   return <section className="work-block regional-sales" aria-label="各板块问题与下一步">
     <div className="regional-heading"><h3>各板块问题与下一步</h3><span className="muted">{data.asOf} 更新</span></div>
     <div className="regional-detail-list">{data.regions.map((r,i)=><article className="regional-detail-row" key={r.id}>

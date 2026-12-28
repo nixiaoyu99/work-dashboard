@@ -1,6 +1,6 @@
 "use client";
 import { useState, type ReactNode } from "react";
-import { BellRing, CircleAlert, Database, ChevronDown, ChevronRight, ClipboardList } from "lucide-react";
+import { BellRing, ChevronDown, ChevronRight, ClipboardList } from "lucide-react";
 import { focus, immediately, phases, urgency, alarmAt, dueAt } from "./work-model";
 import type { WorkItem,Report } from "./work-model";
 import type { Task } from "./model";
@@ -34,7 +34,7 @@ export function Detail({w,now,close}:{w:WorkItem,now:number,close:()=>void}){
 type Props={report:Report|null,now:number,open:(w:WorkItem)=>void};
 export function WorkAlerts({report,now,open,compact=false}:{compact?:boolean}&Props){
   const [more,setMore]=useState(false);
-  if(!report)return null;
+  if(!report)return compact?null:<section className="work-block work-alerts"><h3><BellRing size={18}/>重要工作提醒</h3><p className="quiet-note">尚未收到工作台账，待同步。</p></section>;
   const rows=focus(report.items,now);
   const due=rows.filter(w=>immediately(w,now)).length;
   if(compact&&!rows.length)return null;
@@ -51,7 +51,7 @@ export function WorkAlerts({report,now,open,compact=false}:{compact?:boolean}&Pr
 }
 export function WorkDashboard({report,now,open,companyNames,afterSales}:{report:Report|null,now:number,open:(w:WorkItem)=>void,companyNames?:string[],afterSales?:ReactNode}){
   const [state,setState]=useState<string>("");
-  if(!report)return <><div className="blank"><Database/>还没有收到工作台账，首次同步后将在这里显示分析。</div>{afterSales}</>;
+  if(!report)return <div className="work-dashboard">{afterSales}<WorkAlerts report={null} now={now} open={open}/><section className="work-block progress"><h3><ClipboardList size={18}/>当前工作事项状态</h3><p className="quiet-note">尚未收到工作台账，待同步。</p></section></div>;
   const rows=report.items.filter(w=>w.ref.startsWith("T")||w.ref.startsWith("WA"));
   const by=(s:string)=>rows.filter(w=>w.state===s);
   const tab=state?by(state):rows;
@@ -59,7 +59,6 @@ export function WorkDashboard({report,now,open,companyNames,afterSales}:{report:
   const late=rows.filter(w=>w.state!=="done"&&dueAt(w)<now).length;
   const stale=now-report.generated>36*3600000;
   return <div className="work-dashboard">
-    {stale&&<div className="error-bar"><CircleAlert size={16}/>已超过 36 小时未同步，以下是上次收到的记录。</div>}
     {afterSales}
     <WorkAlerts report={report} now={now} open={open}/>
     <section className="work-block progress">
@@ -68,7 +67,7 @@ export function WorkDashboard({report,now,open,companyNames,afterSales}:{report:
       <div className="phase-strip">{phasesList.map(([key,name])=><button key={key} aria-pressed={state===key} onClick={()=>setState(state===key?"":key)}>{name} {by(key).length}</button>)}</div>
       {state&&<div className="phase-details">{!tab.length&&<p className="muted">当前没有此类工作。</p>}{tab.map(w=><button key={w.ref} onClick={()=>open(w)}><small>{w.ref}</small><span>{w.title}</span><small>{w.date||"无明确期限"}</small><ChevronRight size={14}/></button>)}</div>}
     </section>
-    <details className="method"><summary>数据来源与统计口径 · {timestamp(report.generated)} 同步（北京时间）</summary>
+    <details className="method"><summary>数据来源与统计口径 · {timestamp(report.generated)} 同步（北京时间）{stale&&<span style={{color:"#a34b22"}}> · 超过36小时未同步，保留上次记录</span>}</summary>
       <p>工作记录来自员工活动记录中有成果和依据的岗位日报，每岗每天计一条，另计助手有凭据的独立交付。历史内部销售跟进记录继续留存，但不作为 CRM 阶段统计。未收录的业绩无法据此推断。</p>
       <p>销售阶段仅按 CRM 最新项目快照统计七个阶段；成功结案不直接推算销售额或规模。协作进度统计台账与独立工作事项，提醒涵盖紧急、受阻、逾期和未来七天事项。</p>
       <p>上次同步跳过 {report.excluded} 条待核记录。日期未定时不推算截止时间。</p>
