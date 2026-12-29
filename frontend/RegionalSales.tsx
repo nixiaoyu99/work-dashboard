@@ -11,7 +11,7 @@ const fmt=(v:number)=>v.toLocaleString("zh-CN",{maximumFractionDigits:3});
 export const money=(v:number,c:"CNY"|"USD")=>v>=1e8&&c==="CNY"?fmt(v/1e8)+"亿元":fmt(v/1e4)+(c==="USD"?"万美元":"万元");
 const pct=(actual:number,target:number)=>fmt(actual/target*100)+"%";
 const value=(v:number|null,c:"CNY"|"USD")=>v===null?"待核实":money(v,c);
-const indonesiaCompany="Microgrid Engineering Indonesia";
+const indonesiaCompany="Microgrid Indonesia";
 function companyName(r:Region|undefined,i:number){return r?.id==="sea"||(!r&&i===1)?indonesiaCompany:r?.company||regions[i]}
 export function companyNames(data:RegionalSalesData|null){return regions.map((_,i)=>companyName(data?.regions[i],i))}
 export function cny(data:RegionalSalesData,r:Region,amount:number|null):number|null{
